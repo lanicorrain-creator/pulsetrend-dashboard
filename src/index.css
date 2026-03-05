@@ -1,0 +1,95 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ── Dark theme (default) ─────────────────────────────── */
+:root {
+  --bg-app:     #0d0d0d;
+  --bg-card:    #141414;
+  --bg-inner:   #1a1a1a;
+  --bg-deep:    #0a0a0a;
+  --bg-deeper:  #080808;
+  --border:     #222;
+  --border-sub: #1a1a1a;
+  --border-hi:  #333;
+  --border-xhi: #444;
+  --text-main:  #ffffff;
+  --text-muted: #888;
+  --text-dim:   #555;
+  --text-faint: #444;
+  --text-ghost: #333;
+  --text-ultra: #222;
+}
+
+/* ── Light theme overrides ────────────────────────────── */
+[data-theme="light"] {
+  --bg-app:     #f0f2f5;
+  --bg-card:    #ffffff;
+  --bg-inner:   #f5f6f8;
+  --bg-deep:    #eaecef;
+  --bg-deeper:  #f8f9fa;
+  --border:     #e0e3e8;
+  --border-sub: #e8eaed;
+  --border-hi:  #c8ccd2;
+  --border-xhi: #b0b5be;
+  --text-main:  #0d0f12;
+  --text-muted: #5a6272;
+  --text-dim:   #7a8394;
+  --text-faint: #8a94a6;
+  --text-ghost: #9aa3b5;
+  --text-ultra: #b0bac8;
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg-app);
+  color: var(--text-main);
+  font-family: 'Inter', system-ui, sans-serif;
+  min-height: 100vh;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+/* Apply CSS vars to key layout classes */
+[data-theme="light"] .bg-\[\#0d0d0d\]   { background-color: var(--bg-app) !important; }
+[data-theme="light"] .bg-\[\#141414\]   { background-color: var(--bg-card) !important; }
+[data-theme="light"] .bg-\[\#1a1a1a\]   { background-color: var(--bg-inner) !important; }
+[data-theme="light"] .bg-\[\#0a0a0a\]   { background-color: var(--bg-deep) !important; }
+[data-theme="light"] .bg-\[\#080808\]   { background-color: var(--bg-deeper) !important; }
+[data-theme="light"] .bg-\[\#111\]      { background-color: #e8eaed !important; }
+[data-theme="light"] .bg-\[\#0d0d0d\]\/95 { background-color: rgba(240,242,245,0.95) !important; }
+
+[data-theme="light"] .border-\[\#222\]  { border-color: var(--border) !important; }
+[data-theme="light"] .border-\[\#1a1a1a\] { border-color: var(--border-sub) !important; }
+[data-theme="light"] .border-\[\#333\]  { border-color: var(--border-hi) !important; }
+[data-theme="light"] .divide-\[\#111\]  > * { border-color: #e8eaed !important; }
+
+[data-theme="light"] .text-white        { color: var(--text-main) !important; }
+[data-theme="light"] .text-\[\#888\]    { color: var(--text-muted) !important; }
+[data-theme="light"] .text-\[\#555\]    { color: var(--text-dim) !important; }
+[data-theme="light"] .text-\[\#444\]    { color: var(--text-faint) !important; }
+[data-theme="light"] .text-\[\#333\]    { color: var(--text-ghost) !important; }
+[data-theme="light"] .text-\[\#222\]    { color: var(--text-ultra) !important; }
+[data-theme="light"] .text-\[\#999\]    { color: #6a7385 !important; }
+[data-theme="light"] .text-\[\#ccc\]    { color: #2a3040 !important; }
+
+[data-theme="light"] .placeholder-\[\#444\]::placeholder { color: #b0bac8 !important; }
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: var(--bg-card); }
+::-webkit-scrollbar-thumb { background: var(--border-hi); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--border-xhi); }
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.2; }
+}
+.live-dot { animation: pulse-dot 1.5s infinite; }
+
+@keyframes spin { to { transform: rotate(360deg); } }
+.spin { animation: spin 1s linear infinite; }
+
+@keyframes signal-glow {
+  0%, 100% { box-shadow: 0 0 8px 1px var(--glow-color); }
+  50% { box-shadow: 0 0 16px 3px var(--glow-color); }
+}
+.signal-glow { animation: signal-glow 2s ease-in-out infinite; }

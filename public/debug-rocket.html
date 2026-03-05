@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html><head><title>Debug BTC Rocket</title></head>
+<body style="background:#111;color:#0f0;font-family:monospace;padding:20px;white-space:pre-wrap;font-size:13px">
+<div id="out">Loading BTC data from Bybit...</div>
+<script type="module">
+const BASE = 'https://api.bybit.com'
+const out = document.getElementById('out')
+const log = (msg) => { out.textContent += '\n' + msg; console.log(msg) }
+
+async function get(path, params = {}) {
+  const url = new URL(BASE + path)
+  Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v))
+  const res = await fetch(url.toString())
+  const data = await res.json()
+  return data.result
+}
+
+async function getKlines(symbol, interval, limit) {
+  const result = await get('/v5/market/kline', { category: 'linear', symbol, interval, limit })
+  return (result.list || []).reverse().map(k => ({
+    time: parseInt(k[0]), open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[5]
+  }))
+}
+
+function ema(values, length) {
+  const k = 2 / (length + 1)
+  const result = [values[0]]
+  for (let i = 1; i < values.length; i++) result.push(values[i] * k + result[i - 1] * (1 - k))
+  return result
+}
+
+function sma(values, length) {
+  return values.map((_, i) => {
+    if (i < length - 1) return null
+    let sum = 0; for (let j = i - length + 1; j <= i; j++) sum += values[j]
+    return sum / length
+  })
+}
+
+function abs(arr) { return arr.map(v => Math.abs(v)) }
+
+function blueWavesVwap(src, chlLen, avgLen) {
+  const esaArr = ema(src, chlLen)
+  const dArr = ema(abs(src.map((v, i) => v - esaArr[i])), chlLen)
+  const ci = src.map((v, i) => dArr[i] !== 0 ? (v - esaArr[i]) / (0.015 * dArr[i]) : 0)
+  const bw1Arr = ema(ci, avgLen)
+  const bw2Arr = sma(bw1Arr, 3)
+  const vwapArr = bw1Arr.map((v, i) => bw2Arr[i] !== null ? v - bw2Arr[i] : 0)
+  return { bw1: bw1Arr, bw2: bw2Arr, vwap: vwapArr }
+}
+
+function calcVwapArray(candles) {
+  if (!candles || candles.length < 10) return []
+  return blueWavesVwap(candles.map(c => c.close), 10, 11).vwap
+}
+
+function calcEma200Array(candles) {
+  if (!candles || candles.length < 10) return []
+  return ema(candles.map(c => c.close), 200)
+}
+
+function alignToHTF(ltfCandles, ltfValues, htfCandles) {
+  if (!ltfCandles || !ltfCandles.length) return htfCandles.map(() => null)
+  const aligned = []
+  const ltfStartTime = ltfCandles[0].time
+  let ltfIdx = 0
+  for (let h = 0; h < htfCandles.length; h++) {
+    const htfTime = htfCandles[h].time
+    if (htfTime < ltfStartTime) { aligned.push(null); continue }
+    while (ltfIdx < ltfCandles.length - 1 && ltfCandles[ltfIdx + 1].time <= htfTime) ltfIdx++
+    aligned.push(ltfValues[ltfIdx] ?? null)
+  }
+  return aligned
+}
+
+try {
+  log('Fetching all BTC timeframes...')
+  const [k1m, k5m, k30m, k1h, k3h, k4h, k8h, k1d] = await Promise.all([
+    getKlines('BTCUSDT', '1', 1000),
+    getKlines('BTCUSDT', '5', 1000),
+    getKlines('BTCUSDT', '30', 200),
+    getKlines('BTCUSDT', '60', 200),
+    getKlines('BTCUSDT', '180', 200),
+    getKlines('BTCUSDT', '240', 200),
+    getKlines('BTCUSDT', '480', 200),
+    getKlines('BTCUSDT', 'D', 200),
+  ])
+  log(`Data: 1m=${k1m.length} 5m=${k5m.length} 30m=${k30m.length} 1h=${k1h.length} 3h=${k3h.length} 4h=${k4h.length} 8h=${k8h.length} D=${k1d.length}`)
+
+  const vwap30Arr = calcVwapArray(k30m)
+  const vwap60Arr = calcVwapArray(k1h)
+  const vwap180Arr = calcVwapArray(k3h)
+  const vwap240Arr = calcVwapArray(k4h)
+  const vwap480Arr = calcVwapArray(k8h)
+  const vwap1440Arr = calcVwapArray(k1d)
+
+  const v30 = alignToHTF(k30m, vwap30Arr, k1h)
+  const v60 = vwap60Arr
+  const v180 = alignToHTF(k3h, vwap180Arr, k1h)
+  const v240 = alignToHTF(k4h, vwap240Arr, k1h)
+  const v480 = alignToHTF(k8h, vwap480Arr, k1h)
+  const v1440 = alignToHTF(k1d, vwap1440Arr, k1h)
+
+  const ema1mArr = calcEma200Array(k1m)
+  const ema5mArr = calcEma200Array(k5m)
+  const em1 = ema1mArr[ema1mArr.length - 1] || 0
+  const em5 = ema5mArr[ema5mArr.length - 1] || 0
+  const closes1h = k1h.map(c => c.close)
+  const ema200_1h = ema(closes1h, 200)
+
+  log(`\nem1 (1m EMA200) = ${em1.toFixed(2)}`)
+  log(`em5 (5m EMA200) = ${em5.toFixed(2)}`)
+  log(`em1 > em5 = ${em1 > em5}`)
+  log(`em1 < em5 = ${em1 < em5}`)
+
+  const nullCounts = {
+    v30: v30.filter(x => x == null).length,
+    v60: v60.filter(x => x == null).length,
+    v180: v180.filter(x => x == null).length,
+    v240: v240.filter(x => x == null).length,
+    v480: v480.filter(x => x == null).length,
+    v1440: v1440.filter(x => x == null).length,
+  }
+  log(`\nNull counts: ${JSON.stringify(nullCounts)}`)
+
+  let regime = 0
+  let skipped = 0, scanned = 0
+  log(`\n=== SCANNING ${k1h.length} 1H BARS ===`)
+  for (let i = 0; i < k1h.length; i++) {
+    if (v30[i] == null || v1440[i] == null) { skipped++; continue }
+    scanned++
+    const c = k1h[i].close
+    const e1h = ema200_1h[i]
+    const bullSwings = v180[i] > 0 && v240[i] > 0 && v480[i] > 0 && v1440[i] > 0
+    const bullScalps = v30[i] > 0 && v60[i] > 0 && v180[i] > 0 && v240[i] > 0
+    const bullTrends = em1 > em5 ? c >= e1h : false
+    const bearSwings = v180[i] < 0 && v240[i] < 0 && v480[i] < 0 && v1440[i] < 0
+    const bearScalps = v30[i] < 0 && v60[i] < 0 && v180[i] < 0 && v240[i] < 0
+    const bearTrends = em1 < em5 ? c <= e1h : false
+    const lfgBull = bullSwings && bullTrends && bullScalps
+    const lfgBear = bearSwings && bearTrends && bearScalps
+    if (lfgBull && regime !== 1) regime = 1
+    if (lfgBear && regime !== -1) regime = -1
+
+    const bullCount = [bullSwings, bullScalps, bullTrends].filter(Boolean).length
+    const bearCount = [bearSwings, bearScalps, bearTrends].filter(Boolean).length
+    const t = new Date(k1h[i].time).toISOString().slice(0, 16)
+    if (bullCount >= 1 || bearCount >= 1) {
+      log(`[${i}] ${t} c=${c.toFixed(0)} e1h=${e1h?.toFixed(0)} | bSw=${bullSwings} bSc=${bullScalps} bTr=${bullTrends} (${bullCount}/3) | eSw=${bearSwings} eSc=${bearScalps} eTr=${bearTrends} (${bearCount}/3) v30=${v30[i]?.toFixed(3)} v60=${v60[i]?.toFixed(3)} v180=${v180[i]?.toFixed(3)} v240=${v240[i]?.toFixed(3)} v480=${v480[i]?.toFixed(3)} v1440=${v1440[i]?.toFixed(3)} | regime=${regime}`)
+    }
+  }
+  log(`\nskipped=${skipped} scanned=${scanned} FINAL REGIME=${regime}`)
+  log(regime === 1 ? '\n🚀 LFG BULL' : regime === -1 ? '\n🚀 LFG BEAR' : '\n⚪ NO REGIME DETECTED')
+
+  // Also try without the EMA trend gate to see if swings+scalps alone would fire
+  log('\n=== WITHOUT EMA GATE (swings+scalps only) ===')
+  let regime2 = 0
+  for (let i = 0; i < k1h.length; i++) {
+    if (v30[i] == null || v1440[i] == null) continue
+    const bullSwings = v180[i] > 0 && v240[i] > 0 && v480[i] > 0 && v1440[i] > 0
+    const bullScalps = v30[i] > 0 && v60[i] > 0 && v180[i] > 0 && v240[i] > 0
+    const bearSwings = v180[i] < 0 && v240[i] < 0 && v480[i] < 0 && v1440[i] < 0
+    const bearScalps = v30[i] < 0 && v60[i] < 0 && v180[i] < 0 && v240[i] < 0
+    if (bullSwings && bullScalps && regime2 !== 1) regime2 = 1
+    if (bearSwings && bearScalps && regime2 !== -1) regime2 = -1
+  }
+  log(`regime without EMA gate = ${regime2}`)
+
+} catch(e) { log('ERROR: ' + e.message) }
+</script>
+</body></html>
