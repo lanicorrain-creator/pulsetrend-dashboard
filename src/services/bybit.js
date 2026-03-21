@@ -2,6 +2,8 @@
 // All calls go through the public REST v5 API (no auth needed for market data).
 // Authenticated endpoints (trading) use HMAC-SHA256 signing via the user's API key.
 
+import { hmacSha256Hex } from './hmac'
+
 const BASE = 'https://api.bybit.com'
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -18,11 +20,8 @@ async function get(path, params = {}) {
 
 // ── HMAC-SHA256 signing for authenticated endpoints ──────────────────────────
 
-async function hmacSign(message, secret) {
-  const enc = new TextEncoder()
-  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
-  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(message))
-  return Array.from(new Uint8Array(sig)).map(b => b.toString(16).padStart(2, '0')).join('')
+function hmacSign(message, secret) {
+  return hmacSha256Hex(message, secret)
 }
 
 function getAuthKeys() {
@@ -96,23 +95,35 @@ export async function setLeverage(symbol, leverage) {
   }
 }
 
-/** Place a market order */
+/** Place a market order — One-Way mode (positionIdx 0) */
 export async function placeOrder(symbol, side, qty) {
   return authPost('/v5/order/create', {
-    category: 'linear', symbol, side, orderType: 'Market', qty: String(qty), timeInForce: 'GTC',
+    category: 'linear', symbol, side, orderType: 'Market', qty: String(qty), timeInForce: 'GTC', positionIdx: '0',
   })
 }
 
-/** Close a position via market order (reduce-only) */
+/** Close a position via market order (reduce-only, One-Way mode) */
 export async function closePosition(symbol, side, qty) {
   return authPost('/v5/order/create', {
-    category: 'linear', symbol, side, orderType: 'Market', qty: String(qty), timeInForce: 'GTC', reduceOnly: true,
+    category: 'linear', symbol, side, orderType: 'Market', qty: String(qty), timeInForce: 'GTC', reduceOnly: true, positionIdx: '0',
   })
 }
 
-/** Get current positions for a symbol */
+/**
+ * Set stop-loss and/or take-profit on an open position (One-Way mode).
+ * slPrice / tpPrice: absolute price strings (e.g. "42500.00"). Pass '' to clear.
+ */
+export async function setTradingStop(symbol, { slPrice = '', tpPrice = '' } = {}) {
+  const body = { category: 'linear', symbol, positionIdx: '0' }
+  if (slPrice) body.stopLoss = String(slPrice)
+  if (tpPrice) body.takeProfit = String(tpPrice)
+  return authPost('/v5/position/trading-stop', body)
+}
+
+/** Get current positions (pass symbol or null/'' for all USDT positions) */
 export async function getPositions(symbol) {
-  const result = await authGet('/v5/position/list', { category: 'linear', symbol })
+  const params = symbol ? { category: 'linear', symbol } : { category: 'linear', settleCoin: 'USDT' }
+  const result = await authGet('/v5/position/list', params)
   return (result.list || []).map(p => ({
     symbol: p.symbol,
     side: p.side,
@@ -270,6 +281,27 @@ export async function getBiggestLosers(limit = 10) {
     fundingRate:  parseFloat(t.fundingRate || 0) * 100,
     markPrice:    parseFloat(t.markPrice || t.lastPrice),
   }))
+}
+
+/** Get top N futures tickers sorted by open interest (for broad SIA scanning) */
+export async function getTopFuturesByOI(limit = 50) {
+  const result = await get('/v5/market/tickers', { category: 'linear' })
+  const tickers = result.list || []
+  return tickers
+    .filter(t => t.symbol.endsWith('USDT'))
+    .sort((a, b) => parseFloat(b.openInterestValue || 0) - parseFloat(a.openInterestValue || 0))
+    .slice(0, limit)
+    .map(t => ({
+      symbol:       t.symbol,
+      price:        parseFloat(t.lastPrice),
+      change24h:    parseFloat(t.price24hPcnt) * 100,
+      volume24h:    parseFloat(t.turnover24h),
+      high24h:      parseFloat(t.highPrice24h),
+      low24h:       parseFloat(t.lowPrice24h),
+      openInterest: parseFloat(t.openInterest || 0),
+      fundingRate:  parseFloat(t.fundingRate || 0) * 100,
+      markPrice:    parseFloat(t.markPrice || t.lastPrice),
+    }))
 }
 
 /** Search futures/derivatives pairs */

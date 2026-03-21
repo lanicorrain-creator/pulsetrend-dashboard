@@ -1,6 +1,8 @@
 // Binance USDT-M Futures API service
 // All authenticated calls use HMAC-SHA256 hex signing via query param.
 
+import { hmacSha256Hex } from './hmac'
+
 const BASE = 'https://fapi.binance.com'
 
 // ── Interval map (Bybit format → Binance format) ─────────────────────────────
@@ -12,6 +14,7 @@ const INTERVAL_MAP = {
   '30':  '30m',
   '60':  '1h',
   '120': '2h',
+  '180': '2h',  // Binance has no 3h — use 2h as closest
   '240': '4h',
   '360': '6h',
   '480': '8h',
@@ -23,11 +26,8 @@ const INTERVAL_MAP = {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-async function hmacSign(message, secret) {
-  const enc = new TextEncoder()
-  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
-  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(message))
-  return Array.from(new Uint8Array(sig)).map(b => b.toString(16).padStart(2, '0')).join('')
+function hmacSign(message, secret) {
+  return hmacSha256Hex(message, secret)
 }
 
 function getAuthKeys() {
@@ -169,6 +169,45 @@ export async function getInstrumentInfo(symbol) {
     tickSize: parseFloat(sym.filters?.find(f => f.filterType === 'PRICE_FILTER')?.tickSize || 0),
     maxLeverage: parseFloat(sym.leverageBracket?.[0]?.initialLeverage || 125),
   }
+}
+
+/** Set TP/SL on an open position via Binance STOP_MARKET / TAKE_PROFIT_MARKET orders */
+export async function setTradingStop(symbol, { slPrice, tpPrice, positionIdx }) {
+  const isLong = positionIdx !== '2'
+  // To close a long: side=SELL. To close a short: side=BUY.
+  const side = isLong ? 'SELL' : 'BUY'
+
+  const promises = []
+
+  if (tpPrice && parseFloat(tpPrice) > 0) {
+    promises.push(
+      authPost('/fapi/v1/order', {
+        symbol,
+        side,
+        positionSide: 'BOTH',
+        type:         'TAKE_PROFIT_MARKET',
+        stopPrice:    String(tpPrice),
+        closePosition: 'true',
+        workingType:  'MARK_PRICE',
+      }).catch(() => {})
+    )
+  }
+
+  if (slPrice && parseFloat(slPrice) > 0) {
+    promises.push(
+      authPost('/fapi/v1/order', {
+        symbol,
+        side,
+        positionSide: 'BOTH',
+        type:         'STOP_MARKET',
+        stopPrice:    String(slPrice),
+        closePosition: 'true',
+        workingType:  'MARK_PRICE',
+      }).catch(() => {})
+    )
+  }
+
+  await Promise.all(promises)
 }
 
 /** Verify API credentials */

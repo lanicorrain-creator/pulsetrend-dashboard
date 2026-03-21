@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { Bot, ChevronDown, ChevronUp, Loader } from 'lucide-react'
+import { T as Translations } from '../i18n'
 
-export default function AiSummary({ sentiment, coinData }) {
+export default function AiSummary({ sentiment, coinData, t: tProp }) {
+  const t = tProp || Translations.en
   const [open,    setOpen]    = useState(false)
   const [text,    setText]    = useState('')
   const [loading, setLoading] = useState(false)
@@ -75,8 +77,8 @@ Be direct and data-driven. No fluff.`
             <Bot size={16} className="text-[#05a70a]" />
           </div>
           <div className="text-left">
-            <p className="text-white font-semibold text-sm">AI Market Summary</p>
-            <p className="text-[#444] text-xs">Click to generate PulseTrend AI analysis</p>
+            <p className="text-white font-semibold text-sm">{t.aiMarketSummary}</p>
+            <p className="text-[#444] text-xs">{t.clickToGenerate}</p>
           </div>
         </div>
         {loading
@@ -89,7 +91,7 @@ Be direct and data-driven. No fluff.`
         <div className="px-5 pb-5 border-t border-[#1a1a1a]">
           {loading && !text && (
             <div className="flex items-center gap-2 pt-4 text-[#444] text-sm">
-              <Loader size={14} className="spin text-[#05a70a]" /> Analysing market data...
+              <Loader size={14} className="spin text-[#05a70a]" /> {t.analysingMarket}
             </div>
           )}
           {text && (

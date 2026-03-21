@@ -7,10 +7,28 @@ const BASE = 'https://api.twelvedata.com'
 // ── Symbol lists by category ────────────────────────────────────────────────
 
 export const CATEGORIES = {
-  forex:   ['EUR/USD','GBP/USD','USD/JPY','USD/CHF','AUD/USD','NZD/USD','USD/CAD'],
-  metals:  ['XAU/USD','XAG/USD'],
-  exotics: ['USD/TRY','USD/ZAR','USD/MXN','USD/SGD','EUR/TRY','USD/HKD'],
-  indices: ['SPX','IXIC','DJI','FTSE','DAX','NI225'],
+  forex: [
+    'EUR/USD','GBP/USD','USD/JPY','USD/CHF','AUD/USD','NZD/USD','USD/CAD',
+    'EUR/GBP','EUR/JPY','EUR/CHF','EUR/AUD','EUR/CAD','EUR/NZD',
+    'GBP/JPY','GBP/CHF','GBP/AUD','GBP/CAD','GBP/NZD',
+    'AUD/JPY','AUD/CHF','AUD/CAD','AUD/NZD',
+    'CAD/JPY','CAD/CHF','NZD/JPY','NZD/CHF','CHF/JPY',
+  ],
+  metals: [
+    'XAU/USD','XAG/USD','XPT/USD','XPD/USD',
+    'XAU/EUR','XAU/GBP','XAU/JPY',
+  ],
+  exotics: [
+    'USD/TRY','USD/ZAR','USD/MXN','USD/SGD','USD/HKD','USD/THB',
+    'USD/NOK','USD/SEK','USD/DKK','USD/PLN','USD/HUF','USD/CZK',
+    'EUR/TRY','EUR/NOK','EUR/SEK','EUR/PLN',
+    'GBP/NOK','GBP/SEK',
+  ],
+  indices: [
+    'SPX','IXIC','DJI','FTSE','DAX','NI225',
+    'CAC40','AEX','IBEX35','SMI','ASX200','HSI',
+    'VIX',
+  ],
 }
 
 const ALL_SYMBOLS = Object.values(CATEGORIES).flat()
@@ -190,7 +208,7 @@ function tickerFromQuote(symbol, d) {
  * Get tickers for all symbols in a category — uses batch endpoint (1 API call).
  * Returns same shape as Bybit's getTopCoins.
  */
-export async function getByCategory(category, limit = 10) {
+export async function getByCategory(category, limit = 50) {
   const symbols = CATEGORIES[category]
   if (!symbols) return []
   const batch = symbols.slice(0, limit)

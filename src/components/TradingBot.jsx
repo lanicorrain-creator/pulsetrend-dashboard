@@ -3,7 +3,7 @@ import { X, Play, Square, Trash2, ChevronDown, ChevronUp, Eye, EyeOff, Key, Aler
 import * as BybitAPI from '../services/bybit'
 import * as OkxAPI from '../services/okx'
 import * as BinanceAPI from '../services/binance'
-import { calcSignals, calcVwap, calcEma200 } from '../services/signals'
+import { calcSignals, calcVwap, calcEma200, calcKiteTrend } from '../services/signals'
 import { T as Translations } from '../i18n'
 
 const TF_MAP = { '1': '1m', '3': '3m', '5': '5m', '15': '15m', '30': '30m' }
@@ -56,6 +56,20 @@ export default function TradingBot({ botPairsByExchange, onRemovePair, onClearPa
   const htfCacheRefs = useRef({ bybit: {}, okx: {}, binance: {} })
   const balanceRefs = useRef({ bybit: null, okx: null, binance: null })
   const logsEndRef = useRef(null)
+  const exitSettingsRef = useRef({ useStaticExits, stopLossPct, takeProfitPct })
+  useEffect(() => { exitSettingsRef.current = { useStaticExits, stopLossPct, takeProfitPct } }, [useStaticExits, stopLossPct, takeProfitPct])
+
+  // ── SL/TP settings ────────────────────────────────────────────────────────
+  const [useStaticExits, setUseStaticExits] = useState(() => localStorage.getItem('sia_static_exits') === '1')
+  const [stopLossPct, setStopLossPct] = useState(() => parseFloat(localStorage.getItem('sia_sl_pct') || '2'))
+  const [takeProfitPct, setTakeProfitPct] = useState(() => parseFloat(localStorage.getItem('sia_tp_pct') || '4'))
+  const [showExitSettings, setShowExitSettings] = useState(false)
+
+  const saveExitSettings = (sl, tp, useStatic) => {
+    localStorage.setItem('sia_sl_pct', sl)
+    localStorage.setItem('sia_tp_pct', tp)
+    localStorage.setItem('sia_static_exits', useStatic ? '1' : '0')
+  }
 
   // ── API Setup UI state ─────────────────────────────────────────────────────
   const [showApiSetup, setShowApiSetup] = useState(false)
@@ -258,24 +272,21 @@ export default function TradingBot({ botPairsByExchange, onRemovePair, onClearPa
       for (const pair of pairs) {
         const pairKey = `${pair.symbol}_${pair.tf}`
         try {
-          const klines = await API.getKlines(pair.symbol, pair.tf, 3000); await sleep(500)
+          const { useStaticExits: useStatic, stopLossPct: slPct, takeProfitPct: tpPct } = exitSettingsRef.current
 
+          // ── Fetch HTF candles for Kite VWAP strategy (3h/4h/8h/Daily) ─────────
           const HTF_TTL = 5 * 60 * 1000
           const cached = htfCacheRefs.current[ex][pair.symbol]
-          let htfVwaps, crossEmas
+          let k3h, k4h, k8h, k12h
           if (cached && (Date.now() - cached.fetchedAt) < HTF_TTL) {
-            htfVwaps = cached.htfVwaps
-            crossEmas = cached.crossEmas
+            k3h = cached.k3h; k4h = cached.k4h; k8h = cached.k8h; k12h = cached.k12h
           } else {
-            const k30m = await API.getKlines(pair.symbol, '30', 200); await sleep(500)
-            const k1h  = await API.getKlines(pair.symbol, '60', 200); await sleep(500)
-            const k4h  = await API.getKlines(pair.symbol, '240', 200); await sleep(500)
-            const k1d  = await API.getKlines(pair.symbol, 'D', 200); await sleep(500)
-            const k1m  = await API.getKlines(pair.symbol, '1', 200); await sleep(500)
-            const k5m  = await API.getKlines(pair.symbol, '5', 200); await sleep(500)
+            k4h  = await API.getKlines(pair.symbol, '240', 200); await sleep(500)
+            k12h = await API.getKlines(pair.symbol, '720', 200); await sleep(500)
 
-            let k3h
             if (ex === 'binance') {
+              // Binance has no 3h — synthesize from 1h
+              const k1h = await API.getKlines(pair.symbol, '60', 200); await sleep(500)
               k3h = []
               for (let j = 0; j + 2 < k1h.length; j += 3) {
                 const a = k1h[j], b = k1h[j + 1], c = k1h[j + 2]
@@ -286,43 +297,76 @@ export default function TradingBot({ botPairsByExchange, onRemovePair, onClearPa
                   volume: a.volume + b.volume + c.volume,
                 })
               }
-            } else {
-              k3h = await API.getKlines(pair.symbol, '180', 200); await sleep(500)
-            }
-
-            const k8hRaw = await API.getKlines(pair.symbol, '480', 200); await sleep(500)
-            let k8h = k8hRaw
-            if ((!k8hRaw || k8hRaw.length === 0) && k4h && k4h.length >= 2) {
+              // Binance has no 8h — synthesize from 4h
               k8h = []
               for (let j = 0; j + 1 < k4h.length; j += 2) {
                 const a = k4h[j], b = k4h[j + 1]
                 k8h.push({
                   time: a.time, open: a.open, close: b.close,
-                  high: Math.max(a.high, b.high), low: Math.min(a.low, b.low),
+                  high: Math.max(a.high, b.high),
+                  low: Math.min(a.low, b.low),
                   volume: a.volume + b.volume,
                 })
               }
+            } else {
+              k3h = await API.getKlines(pair.symbol, '180', 200); await sleep(500)
+              k8h = await API.getKlines(pair.symbol, '480', 200); await sleep(500)
             }
-            htfVwaps = {
-              v30: calcVwap(k30m), v60: calcVwap(k1h), v180: calcVwap(k3h),
-              v240: calcVwap(k4h), v480: calcVwap(k8h), v1440: calcVwap(k1d),
-            }
-            crossEmas = { ema200_1m: calcEma200(k1m), ema200_5m: calcEma200(k5m) }
-            htfCacheRefs.current[ex][pair.symbol] = { htfVwaps, crossEmas, fetchedAt: Date.now() }
+
+            htfCacheRefs.current[ex][pair.symbol] = { k3h, k4h, k8h, k12h, fetchedAt: Date.now() }
           }
 
-          const sigResult = calcSignals(klines, pair.tf, htfVwaps, crossEmas)
-          if (!sigResult) continue
-
-          const signals = sigResult.recentSignals ?? []
-          if (signals.length === 0) continue
-
-          const latestSig = signals[0]
+          // ── Kite VWAP trend — same as calcKiteVwapTrades backtest ─────────────
+          const kiteTrend = calcKiteTrend(k3h, k4h, k8h, k12h)
           const prevState = pairStatesRefs.current[ex][pairKey] || {}
-          const lastProcessedTime = prevState.lastProcessedTime || 0
+          const prevKiteColor = prevState.kiteColor ?? null  // true = bull, false = bear, null = neutral
 
-          if (latestSig.time <= lastProcessedTime) {
-            updatePairState(ex, pairKey, ps => ({ ...ps, price: sigResult.price }))
+          // Detect flip: Kite was not bullish → now bullish = LONG entry
+          //              Kite was not bearish → now bearish = SHORT entry
+          const kiteFlipBull = kiteTrend.bullish && prevKiteColor !== true
+          const kiteFlipBear = kiteTrend.bearish && prevKiteColor !== false
+
+          // Always update kite color state
+          const newKiteColor = kiteTrend.bullish ? true : kiteTrend.bearish ? false : prevKiteColor
+          updatePairState(ex, pairKey, ps => ({ ...ps, kiteColor: newKiteColor }))
+
+          // ── Fetch current price for SL/TP monitoring ─────────────────────────
+          const ticker = await API.getKlines(pair.symbol, '1', 2)
+          const currentPrice = ticker && ticker.length > 0 ? ticker[ticker.length - 1].close : null
+          if (currentPrice) updatePairState(ex, pairKey, ps => ({ ...ps, price: currentPrice }))
+
+          // ── Static SL/TP monitoring ───────────────────────────────────────────
+          if (useStatic && currentPrice && prevState.position && prevState.entry) {
+            const entryP = prevState.entry
+            const pos = prevState.position
+            const slPrice = pos === 'LONG' ? entryP * (1 - slPct / 100) : entryP * (1 + slPct / 100)
+            const tpPrice = pos === 'LONG' ? entryP * (1 + tpPct / 100) : entryP * (1 - tpPct / 100)
+            const hitSL = pos === 'LONG' ? currentPrice <= slPrice : currentPrice >= slPrice
+            const hitTP = pos === 'LONG' ? currentPrice >= tpPrice : currentPrice <= tpPrice
+
+            if (hitSL || hitTP) {
+              const reason = hitTP ? 'TP' : 'SL'
+              const side = pos === 'LONG' ? 'Sell' : 'Buy'
+              try {
+                const positions = await API.getPositions(pair.symbol)
+                const openPos = positions.find(p => p.side === (pos === 'LONG' ? 'Buy' : 'Sell'))
+                if (openPos) {
+                  await API.closePosition(pair.symbol, side, openPos.size.toString())
+                  const posQty = parseFloat(openPos.size) || prevState.totalQty || 0
+                  const pnlDollar = pos === 'LONG' ? posQty * (currentPrice - entryP) : posQty * (entryP - currentPrice)
+                  const pnlPct = ((currentPrice - entryP) / entryP) * 100 * leverage * (pos === 'LONG' ? 1 : -1)
+                  setExcState(prev => ({ ...prev, [ex]: { ...prev[ex], realizedPnl: prev[ex].realizedPnl + pnlDollar } }))
+                  addLog(ex, `${pair.symbol} ${reason} hit — closed ${pos} @ $${currentPrice.toFixed(2)} | ${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(2)}% | ${pnlDollar >= 0 ? '+' : ''}${pnlDollar.toFixed(4)}`, hitTP ? 'trade' : 'error')
+                  sendNotification(`${hitTP ? '💸' : '🛑'} ${reason} hit\n${pair.symbol} ${pos} closed @ $${currentPrice.toFixed(2)} | ${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(2)}% | PnL: ${pnlDollar >= 0 ? '+' : ''}${pnlDollar.toFixed(4)}`)
+                  updatePairState(ex, pairKey, ps => ({ ...ps, position: null, entry: null, totalQty: null, adds: 0, slPrice: null, tpPrice: null }))
+                }
+              } catch (e) { addLog(ex, `${pair.symbol} Error closing on ${reason}: ${e.message}`, 'error') }
+              continue
+            }
+          }
+
+          // No flip = no action
+          if (!kiteFlipBull && !kiteFlipBear) {
             continue
           }
 
@@ -339,18 +383,18 @@ export default function TradingBot({ botPairsByExchange, onRemovePair, onClearPa
 
           const allPairs = (botPairsByExchange || {})[ex] || []
           const perCoin = walletBal / allPairs.length
-          const orderSize = perCoin / (1 + MAX_DCAS)
 
           let inst
           try { inst = await API.getInstrumentInfo(sym) } catch { continue }
 
-          const price = sigResult.price
-          const rawQty = (orderSize * lev) / price
+          const price = k30m && k30m.length > 0 ? k30m[k30m.length - 1].close : 0
+          const rawQty = (perCoin * lev) / price
           const qty = Math.max(inst.minQty, Math.floor(rawQty / inst.qtyStep) * inst.qtyStep)
           const qtyDecimals = String(inst.qtyStep).split('.')[1]?.length || 0
           const qtyStr = qty.toFixed(qtyDecimals)
 
-          if (latestSig.label === 'LONG' && latestSig.strength === 'strong') {
+          // ── Kite flipped BULLISH → close SHORT if any, open LONG ──────────────
+          if (kiteFlipBull) {
             if (currentPos === 'SHORT') {
               try {
                 const pos = await API.getPositions(sym)
@@ -363,7 +407,7 @@ export default function TradingBot({ botPairsByExchange, onRemovePair, onClearPa
                   const revPnlPct = revEntry ? ((revEntry - price) / revEntry) * 100 * lev : 0
                   setExcState(prev => ({ ...prev, [ex]: { ...prev[ex], realizedPnl: prev[ex].realizedPnl + revPnlDollar } }))
                   addLog(ex, `${sym} Closed SHORT @ $${price.toFixed(2)} | ${revPnlPct >= 0 ? '+' : ''}${revPnlPct.toFixed(2)}% | ${revPnlDollar >= 0 ? '+' : ''}${revPnlDollar.toFixed(4)}`, 'trade')
-                  sendNotification(`🔄 SHORT closed (reversal)\n${sym} @ $${price.toFixed(2)} | ${revPnlPct >= 0 ? '+' : ''}${revPnlPct.toFixed(2)}% | PnL: ${revPnlDollar >= 0 ? '+' : ''}${revPnlDollar.toFixed(4)}`)
+                  sendNotification(`🔄 SHORT closed (Kite flip)\n${sym} @ $${price.toFixed(2)} | ${revPnlPct >= 0 ? '+' : ''}${revPnlPct.toFixed(2)}% | PnL: ${revPnlDollar >= 0 ? '+' : ''}${revPnlDollar.toFixed(4)}`)
                 }
               } catch (e) { addLog(ex, `${sym} Error closing SHORT: ${e.message}`, 'error') }
             }
@@ -371,32 +415,17 @@ export default function TradingBot({ botPairsByExchange, onRemovePair, onClearPa
               try {
                 await API.setLeverage(sym, lev)
                 await API.placeOrder(sym, 'Buy', qtyStr)
-                addLog(ex, `${sym} LONG @ $${price.toFixed(2)} | ${qtyStr} qty | ${lev}x`, 'long')
-                sendNotification(`📈 LONG opened\n${sym} @ $${price.toFixed(2)} | ${qtyStr} qty | ${lev}x leverage`)
-                updatePairState(ex, pairKey, ps => ({ ...ps, position: 'LONG', entry: price, totalQty: qty, adds: 1, lastProcessedTime: latestSig.time, price }))
+                const slP = useStatic ? price * (1 - slPct / 100) : null
+                const tpP = useStatic ? price * (1 + tpPct / 100) : null
+                addLog(ex, `${sym} LONG @ $${price.toFixed(2)} | ${qtyStr} qty | ${lev}x${useStatic ? ` | SL $${slP.toFixed(2)} TP $${tpP.toFixed(2)}` : ''}`, 'long')
+                sendNotification(`📈 LONG opened (Kite VWAP)\n${sym} @ $${price.toFixed(2)} | ${qtyStr} qty | ${lev}x${useStatic ? `\nSL: $${slP.toFixed(2)} | TP: $${tpP.toFixed(2)}` : ''}`)
+                updatePairState(ex, pairKey, ps => ({ ...ps, position: 'LONG', entry: price, totalQty: qty, adds: 1, price, slPrice: slP, tpPrice: tpP }))
               } catch (e) { addLog(ex, `${sym} Error opening LONG: ${e.message}`, 'error') }
-            } else if (currentPos === 'LONG' && latestSig.price < (prevState.entry || Infinity)) {
-              const adds = prevState.adds || 1
-              if (adds < 1 + MAX_DCAS) {
-                const dcaRawQty = (orderSize * lev) / price
-                const dcaQty = Math.max(inst.minQty, Math.floor(dcaRawQty / inst.qtyStep) * inst.qtyStep)
-                const dcaQtyStr = dcaQty.toFixed(qtyDecimals)
-                try {
-                  await API.placeOrder(sym, 'Buy', dcaQtyStr)
-                  const newAdds = adds + 1
-                  const newEntry = ((prevState.entry || price) * adds + price) / newAdds
-                  const newTotalQty = (prevState.totalQty || 0) + dcaQty
-                  addLog(ex, `${sym} DCA #${adds} LONG @ $${price.toFixed(2)} | ${dcaQtyStr} qty | avg $${newEntry.toFixed(2)}`, 'long')
-                  updatePairState(ex, pairKey, ps => ({ ...ps, entry: newEntry, totalQty: newTotalQty, adds: newAdds, lastProcessedTime: latestSig.time, price }))
-                } catch (e) { addLog(ex, `${sym} DCA error: ${e.message}`, 'error') }
-              } else {
-                addLog(ex, `${sym} DCA limit reached (${MAX_DCAS}), skipping`, 'info')
-                updatePairState(ex, pairKey, ps => ({ ...ps, lastProcessedTime: latestSig.time, price }))
-              }
-            } else {
-              updatePairState(ex, pairKey, ps => ({ ...ps, lastProcessedTime: latestSig.time, price }))
             }
-          } else if (latestSig.label === 'SHORT' && latestSig.strength === 'strong') {
+          }
+
+          // ── Kite flipped BEARISH → close LONG if any, open SHORT ──────────────
+          if (kiteFlipBear) {
             if (currentPos === 'LONG') {
               try {
                 const pos = await API.getPositions(sym)
@@ -409,7 +438,7 @@ export default function TradingBot({ botPairsByExchange, onRemovePair, onClearPa
                   const revPnlPct = revEntry ? ((price - revEntry) / revEntry) * 100 * lev : 0
                   setExcState(prev => ({ ...prev, [ex]: { ...prev[ex], realizedPnl: prev[ex].realizedPnl + revPnlDollar } }))
                   addLog(ex, `${sym} Closed LONG @ $${price.toFixed(2)} | ${revPnlPct >= 0 ? '+' : ''}${revPnlPct.toFixed(2)}% | ${revPnlDollar >= 0 ? '+' : ''}${revPnlDollar.toFixed(4)}`, 'trade')
-                  sendNotification(`🔄 LONG closed (reversal)\n${sym} @ $${price.toFixed(2)} | ${revPnlPct >= 0 ? '+' : ''}${revPnlPct.toFixed(2)}% | PnL: ${revPnlDollar >= 0 ? '+' : ''}${revPnlDollar.toFixed(4)}`)
+                  sendNotification(`🔄 LONG closed (Kite flip)\n${sym} @ $${price.toFixed(2)} | ${revPnlPct >= 0 ? '+' : ''}${revPnlPct.toFixed(2)}% | PnL: ${revPnlDollar >= 0 ? '+' : ''}${revPnlDollar.toFixed(4)}`)
                 }
               } catch (e) { addLog(ex, `${sym} Error closing LONG: ${e.message}`, 'error') }
             }
@@ -417,50 +446,13 @@ export default function TradingBot({ botPairsByExchange, onRemovePair, onClearPa
               try {
                 await API.setLeverage(sym, lev)
                 await API.placeOrder(sym, 'Sell', qtyStr)
-                addLog(ex, `${sym} SHORT @ $${price.toFixed(2)} | ${qtyStr} qty | ${lev}x`, 'short')
-                sendNotification(`📉 SHORT opened\n${sym} @ $${price.toFixed(2)} | ${qtyStr} qty | ${lev}x leverage`)
-                updatePairState(ex, pairKey, ps => ({ ...ps, position: 'SHORT', entry: price, totalQty: qty, adds: 1, lastProcessedTime: latestSig.time, price }))
+                const slP = useStatic ? price * (1 + slPct / 100) : null
+                const tpP = useStatic ? price * (1 - tpPct / 100) : null
+                addLog(ex, `${sym} SHORT @ $${price.toFixed(2)} | ${qtyStr} qty | ${lev}x${useStatic ? ` | SL $${slP.toFixed(2)} TP $${tpP.toFixed(2)}` : ''}`, 'short')
+                sendNotification(`📉 SHORT opened (Kite VWAP)\n${sym} @ $${price.toFixed(2)} | ${qtyStr} qty | ${lev}x${useStatic ? `\nSL: $${slP.toFixed(2)} | TP: $${tpP.toFixed(2)}` : ''}`)
+                updatePairState(ex, pairKey, ps => ({ ...ps, position: 'SHORT', entry: price, totalQty: qty, adds: 1, price, slPrice: slP, tpPrice: tpP }))
               } catch (e) { addLog(ex, `${sym} Error opening SHORT: ${e.message}`, 'error') }
-            } else if (currentPos === 'SHORT' && latestSig.price > (prevState.entry || 0)) {
-              const adds = prevState.adds || 1
-              if (adds < 1 + MAX_DCAS) {
-                const dcaRawQty = (orderSize * lev) / price
-                const dcaQty = Math.max(inst.minQty, Math.floor(dcaRawQty / inst.qtyStep) * inst.qtyStep)
-                const dcaQtyStr = dcaQty.toFixed(qtyDecimals)
-                try {
-                  await API.placeOrder(sym, 'Sell', dcaQtyStr)
-                  const newAdds = adds + 1
-                  const newEntry = ((prevState.entry || price) * adds + price) / newAdds
-                  const newTotalQty = (prevState.totalQty || 0) + dcaQty
-                  addLog(ex, `${sym} DCA #${adds} SHORT @ $${price.toFixed(2)} | ${dcaQtyStr} qty | avg $${newEntry.toFixed(2)}`, 'short')
-                  updatePairState(ex, pairKey, ps => ({ ...ps, entry: newEntry, totalQty: newTotalQty, adds: newAdds, lastProcessedTime: latestSig.time, price }))
-                } catch (e) { addLog(ex, `${sym} DCA error: ${e.message}`, 'error') }
-              } else {
-                addLog(ex, `${sym} DCA limit reached (${MAX_DCAS}), skipping`, 'info')
-                updatePairState(ex, pairKey, ps => ({ ...ps, lastProcessedTime: latestSig.time, price }))
-              }
-            } else {
-              updatePairState(ex, pairKey, ps => ({ ...ps, lastProcessedTime: latestSig.time, price }))
             }
-          } else if (latestSig.label === 'TAKE PROFIT' && currentPos) {
-            try {
-              const pos = await API.getPositions(sym)
-              const activePos = pos.find(p => (currentPos === 'LONG' ? p.side === 'Buy' : p.side === 'Sell'))
-              if (activePos) {
-                const closeSide = currentPos === 'LONG' ? 'Sell' : 'Buy'
-                await API.closePosition(sym, closeSide, activePos.size.toString())
-                const entry = prevState.entry || price
-                const posQty = parseFloat(activePos.size) || prevState.totalQty || 0
-                const pnlDollar = currentPos === 'LONG' ? posQty * (price - entry) : posQty * (entry - price)
-                const pnlPct = currentPos === 'LONG' ? ((price - entry) / entry) * 100 * lev : ((entry - price) / entry) * 100 * lev
-                setExcState(prev => ({ ...prev, [ex]: { ...prev[ex], realizedPnl: prev[ex].realizedPnl + pnlDollar } }))
-                addLog(ex, `${sym} TAKE PROFIT @ $${price.toFixed(2)} | ${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(2)}% | ${pnlDollar >= 0 ? '+' : ''}${pnlDollar.toFixed(4)}`, pnlDollar >= 0 ? 'success' : 'error')
-                sendNotification(`${pnlDollar >= 0 ? '✅' : '❌'} ${currentPos} closed (TAKE PROFIT)\n${sym} @ $${price.toFixed(2)} | ${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(2)}% | PnL: ${pnlDollar >= 0 ? '+' : ''}${pnlDollar.toFixed(4)}`)
-              }
-              updatePairState(ex, pairKey, ps => ({ ...ps, position: null, entry: null, adds: 0, lastProcessedTime: latestSig.time, price }))
-            } catch (e) { addLog(ex, `${sym} Error closing position: ${e.message}`, 'error') }
-          } else {
-            updatePairState(ex, pairKey, ps => ({ ...ps, lastProcessedTime: latestSig.time, price }))
           }
         } catch (e) {
           addLog(ex, `${pair.symbol} scan error: ${e.message}`, 'error')
@@ -490,17 +482,36 @@ export default function TradingBot({ botPairsByExchange, onRemovePair, onClearPa
     addLog(ex, t.botStarted, 'success')
     addLog(ex, 'Scanning current signals (waiting for new ones)...', 'info')
 
-    // Seed lastProcessedTime to ignore stale signals
+    // Seed Kite VWAP color state so bot doesn't immediately trade on start
     const pairs = (botPairsByExchange || {})[ex] || []
     try {
       const seedStates = {}
       for (const pair of pairs) {
         const pairKey = `${pair.symbol}_${pair.tf}`
         try {
-          const klines = await API.getKlines(pair.symbol, pair.tf, 200)
-          const sigResult = calcSignals(klines, pair.tf, null, null)
-          const latestTime = sigResult?.recentSignals?.[0]?.time ?? Date.now()
-          seedStates[pairKey] = { lastProcessedTime: latestTime }
+          const k4h  = await API.getKlines(pair.symbol, '240', 200)
+          const k12h = await API.getKlines(pair.symbol, '720', 200)
+          let k3h, k8h
+          if (ex === 'binance') {
+            const k1h = await API.getKlines(pair.symbol, '60', 200)
+            k3h = []
+            for (let j = 0; j + 2 < k1h.length; j += 3) {
+              const a = k1h[j], b = k1h[j + 1], c = k1h[j + 2]
+              k3h.push({ time: a.time, open: a.open, close: c.close, high: Math.max(a.high, b.high, c.high), low: Math.min(a.low, b.low, c.low), volume: a.volume + b.volume + c.volume })
+            }
+            k8h = []
+            for (let j = 0; j + 1 < k4h.length; j += 2) {
+              const a = k4h[j], b = k4h[j + 1]
+              k8h.push({ time: a.time, open: a.open, close: b.close, high: Math.max(a.high, b.high), low: Math.min(a.low, b.low), volume: a.volume + b.volume })
+            }
+          } else {
+            k3h = await API.getKlines(pair.symbol, '180', 200)
+            k8h = await API.getKlines(pair.symbol, '480', 200)
+          }
+          const trend = calcKiteTrend(k3h, k4h, k8h, k12h)
+          const kiteColor = trend.bullish ? true : trend.bearish ? false : null
+          seedStates[pairKey] = { kiteColor }
+          addLog(ex, `${pair.symbol} Kite seed: ${kiteColor === true ? 'BULL' : kiteColor === false ? 'BEAR' : 'NEUTRAL'}`, 'info')
         } catch { /* skip */ }
       }
       setExcState(prev => {
@@ -610,7 +621,7 @@ export default function TradingBot({ botPairsByExchange, onRemovePair, onClearPa
               >
                 <span
                   className="w-1.5 h-1.5 rounded-full flex-shrink-0"
-                  style={{ backgroundColor: excState[ex].running ? '#05a70a' : '#333' }}
+                  style={{ backgroundColor: excState[ex].running ? 'var(--green)' : '#333' }}
                 />
                 {EXCHANGE_LABELS[ex]}
               </button>
@@ -628,9 +639,9 @@ export default function TradingBot({ botPairsByExchange, onRemovePair, onClearPa
                 <span className="text-[#888] text-[10px]">{t.botNotifEnable}</span>
                 <button
                   onClick={() => setNotifEnabled(v => !v)}
-                  className={`w-9 h-5 rounded-full transition-colors relative ${notifEnabled ? 'bg-[#05a70a]' : 'bg-[#222]'}`}
+                  className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-colors ${notifEnabled ? 'border-[#05a70a] text-[#05a70a] bg-[#05a70a11]' : 'border-[#333] text-[#555] hover:border-[#444] hover:text-[#888]'}`}
                 >
-                  <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition-transform ${notifEnabled ? 'translate-x-4' : 'translate-x-0.5'}`} />
+                  {notifEnabled ? 'ON' : 'OFF'}
                 </button>
               </div>
               <div className="flex gap-1.5 mb-3">
@@ -842,7 +853,7 @@ export default function TradingBot({ botPairsByExchange, onRemovePair, onClearPa
               {hasOpenPositions && (
                 <div className="flex items-center justify-between">
                   <span className="text-[#444] text-[10px] uppercase tracking-wider">{t.botUnrealisedPnl}</span>
-                  <span className="text-xs font-bold" style={{ color: totalUnrealizedPnl >= 0 ? '#05a70a' : '#ff0000' }}>
+                  <span className="text-xs font-bold" style={{ color: totalUnrealizedPnl >= 0 ? 'var(--green)' : 'var(--red)' }}>
                     {totalUnrealizedPnl >= 0 ? '+' : ''}{totalUnrealizedPnl.toFixed(4)}
                   </span>
                 </div>
@@ -850,7 +861,7 @@ export default function TradingBot({ botPairsByExchange, onRemovePair, onClearPa
               {activeRunning && (
                 <div className="flex items-center justify-between">
                   <span className="text-[#444] text-[10px] uppercase tracking-wider">Realized PnL</span>
-                  <span className="text-xs font-bold" style={{ color: activeRealizedPnl > 0 ? '#05a70a' : activeRealizedPnl < 0 ? '#ff0000' : '#555' }}>
+                  <span className="text-xs font-bold" style={{ color: activeRealizedPnl > 0 ? 'var(--green)' : activeRealizedPnl < 0 ? 'var(--red)' : '#555' }}>
                     {activeRealizedPnl === 0 ? '—' : `${activeRealizedPnl >= 0 ? '+' : ''}${activeRealizedPnl.toFixed(4)} (${activeStartBalance ? `${activeRealizedPnl >= 0 ? '+' : ''}${((activeRealizedPnl / activeStartBalance) * 100).toFixed(2)}%` : '—'})`}
                   </span>
                 </div>
@@ -859,6 +870,53 @@ export default function TradingBot({ botPairsByExchange, onRemovePair, onClearPa
                 <span className="text-[#444] text-[10px] uppercase tracking-wider">{t.botLeverage}</span>
                 <span className="text-white text-xs font-bold">10x</span>
               </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[#444] text-[10px] uppercase tracking-wider">Exit Mode</span>
+                <button
+                  onClick={() => setShowExitSettings(v => !v)}
+                  className={`text-[9px] font-bold px-2 py-0.5 rounded border transition-colors ${useStaticExits ? 'border-[#f59e0b44] text-[#f59e0b] bg-[#f59e0b11]' : 'border-[#333] text-[#555]'}`}
+                >
+                  {useStaticExits ? `SL ${stopLossPct}% / TP ${takeProfitPct}%` : 'Flip on signal'} ⚙
+                </button>
+              </div>
+              {showExitSettings && (
+                <div className="bg-[#0a0a0a] border border-[#1a1a1a] rounded-xl p-3 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#888] text-[10px]">Use Static SL/TP</span>
+                    <button
+                      onClick={() => { const v = !useStaticExits; setUseStaticExits(v); saveExitSettings(stopLossPct, takeProfitPct, v) }}
+                      className={`px-2.5 py-0.5 rounded-lg text-[10px] font-bold border transition-colors ${useStaticExits ? 'border-[#f59e0b] text-[#f59e0b] bg-[#f59e0b11]' : 'border-[#333] text-[#555] hover:border-[#444]'}`}
+                    >
+                      {useStaticExits ? 'ON' : 'OFF'}
+                    </button>
+                  </div>
+                  {useStaticExits && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <p className="text-[#333] text-[8px] uppercase mb-1">Stop Loss %</p>
+                        <input
+                          type="number" min="0.1" max="10" step="0.1"
+                          value={stopLossPct}
+                          onChange={e => { const v = parseFloat(e.target.value) || 2; setStopLossPct(v); saveExitSettings(v, takeProfitPct, useStaticExits) }}
+                          className="w-full bg-[#0d0d0d] border border-[#ff000033] focus:border-[#ff000066] text-[#ff4444] text-[10px] font-bold rounded-md px-2 py-1 outline-none"
+                        />
+                      </div>
+                      <div>
+                        <p className="text-[#333] text-[8px] uppercase mb-1">Take Profit %</p>
+                        <input
+                          type="number" min="0.1" max="50" step="0.1"
+                          value={takeProfitPct}
+                          onChange={e => { const v = parseFloat(e.target.value) || 4; setTakeProfitPct(v); saveExitSettings(stopLossPct, v, useStaticExits) }}
+                          className="w-full bg-[#0d0d0d] border border-[#05a70a33] focus:border-[#05a70a66] text-[#05a70a] text-[10px] font-bold rounded-md px-2 py-1 outline-none"
+                        />
+                      </div>
+                    </div>
+                  )}
+                  {!useStaticExits && (
+                    <p className="text-[#333] text-[9px]">Positions close when Kite VWAP flips to the opposite direction.</p>
+                  )}
+                </div>
+              )}
               <div className="flex items-center justify-between">
                 <span className="text-[#444] text-[10px] uppercase tracking-wider">{t.botPerCoin}</span>
                 <span className="text-[#888] text-[10px]">{pairCount > 0 ? `${Math.round(100 / pairCount)}%` : '—'} {t.botOfBalance}</span>
@@ -925,6 +983,7 @@ export default function TradingBot({ botPairsByExchange, onRemovePair, onClearPa
                           <div className="mt-1.5 pl-2 text-[9px] text-[#555] space-y-0.5">
                             <p>Entry: {state.entry ? `$${state.entry.toFixed(2)}` : '—'} {state.adds > 1 ? <span className="text-[#f59e0b]">x{state.adds}</span> : ''}</p>
                             <p>Price: {state.price ? `$${state.price.toFixed(2)}` : '—'}</p>
+                            {state.slPrice && <p>SL: <span className="text-[#ff4444]">${state.slPrice.toFixed(2)}</span> &nbsp; TP: <span className="text-[#05a70a]">${state.tpPrice?.toFixed(2)}</span></p>}
                           </div>
                         )}
                       </div>

@@ -76,9 +76,9 @@ export default function SentimentBar({ coinData, watchlistData, sortMode, btcRoc
   const isBullishLabel = label === t.stronglyBullish || label === t.bullish
   const isBearishLabel = label === t.stronglyBearish || label === t.bearish
   const color =
-    isBullishLabel && majorityOverbought ? '#f59e0b' :
-    isBullishLabel ? '#05a70a' :
-    isBearishLabel ? '#ff0000' : '#f59e0b'
+    isBullishLabel && majorityOverbought ? 'var(--amber)' :
+    isBullishLabel ? 'var(--green)' :
+    isBearishLabel ? 'var(--red)' : 'var(--amber)'
 
   const isWatchlist = sortMode === 'watchlist'
   const sentimentLabel = isWatchlist ? t.watchlistSentiment : t.overallMarketSentiment
@@ -90,7 +90,6 @@ export default function SentimentBar({ coinData, watchlistData, sortMode, btcRoc
         <div>
           <p className="text-[#555] text-xs uppercase tracking-wider mb-1">
             {sentimentLabel}
-            <span className="ml-2 text-[#333]">({coinCount} {coinCount !== 1 ? t.coins : t.coin})</span>
           </p>
           <span className="text-white font-bold text-xl" style={{ color }}>{label}</span>
         </div>
@@ -116,7 +115,7 @@ export default function SentimentBar({ coinData, watchlistData, sortMode, btcRoc
         <div className="mt-4">
           <span
             className="text-[10px] font-bold"
-            style={{ color: btcSignal.candleGreen ? '#05a70a' : '#ff0000' }}
+            style={{ color: btcSignal.candleGreen ? 'var(--green)' : 'var(--red)' }}
           >
             {btcSignal.candleGreen ? t.btcStrength : t.btcWeakness}
           </span>

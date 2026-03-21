@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { Key, X, Eye, EyeOff } from 'lucide-react'
+import { T as Translations } from '../i18n'
 
-export default function ApiKeyModal({ onSave, onSkip }) {
+export default function ApiKeyModal({ onSave, onSkip, t: tProp }) {
+  const t = tProp || Translations.en
   const [apiKey, setApiKey]       = useState('')
   const [apiSecret, setApiSecret] = useState('')
   const [showKey, setShowKey]     = useState(false)
@@ -15,20 +17,20 @@ export default function ApiKeyModal({ onSave, onSkip }) {
             <Key size={20} className="text-[#05a70a]" />
           </div>
           <div>
-            <h2 className="text-white font-bold text-lg">Connect Bybit</h2>
-            <p className="text-[#555] text-sm">Optional — market data works without a key</p>
+            <h2 className="text-white font-bold text-lg">{t.connectBybitTitle}</h2>
+            <p className="text-[#555] text-sm">{t.connectBybitDesc}</p>
           </div>
         </div>
 
         <div className="space-y-4 mb-6">
           <div>
-            <label className="block text-[#888] text-xs mb-1.5 uppercase tracking-wider">API Key</label>
+            <label className="block text-[#888] text-xs mb-1.5 uppercase tracking-wider">{t.apiKeyLabel}</label>
             <div className="relative">
               <input
                 type={showKey ? 'text' : 'password'}
                 value={apiKey}
                 onChange={e => setApiKey(e.target.value)}
-                placeholder="Paste your Bybit API key..."
+                placeholder={t.pasteBybitKey}
                 className="w-full bg-[#0d0d0d] border border-[#222] rounded-xl px-4 py-3 text-white text-sm outline-none focus:border-[#05a70a] transition-colors pr-10"
               />
               <button onClick={() => setShowKey(v => !v)} className="absolute right-3 top-3.5 text-[#555] hover:text-white">
@@ -37,13 +39,13 @@ export default function ApiKeyModal({ onSave, onSkip }) {
             </div>
           </div>
           <div>
-            <label className="block text-[#888] text-xs mb-1.5 uppercase tracking-wider">API Secret</label>
+            <label className="block text-[#888] text-xs mb-1.5 uppercase tracking-wider">{t.apiSecretLabel}</label>
             <div className="relative">
               <input
                 type={showSec ? 'text' : 'password'}
                 value={apiSecret}
                 onChange={e => setApiSecret(e.target.value)}
-                placeholder="Paste your Bybit API secret..."
+                placeholder={t.pasteBybitSecret}
                 className="w-full bg-[#0d0d0d] border border-[#222] rounded-xl px-4 py-3 text-white text-sm outline-none focus:border-[#05a70a] transition-colors pr-10"
               />
               <button onClick={() => setShowSec(v => !v)} className="absolute right-3 top-3.5 text-[#555] hover:text-white">
@@ -54,7 +56,7 @@ export default function ApiKeyModal({ onSave, onSkip }) {
         </div>
 
         <div className="bg-[#0d0d0d] rounded-xl p-3 mb-3 border border-[#1a1a1a]">
-          <p className="text-[#555] text-xs">🔒 Keys are stored only in your browser's local storage and never sent to any server other than Bybit.</p>
+          <p className="text-[#555] text-xs">🔒 {t.keysStoredNote}</p>
         </div>
 
 
@@ -63,13 +65,13 @@ export default function ApiKeyModal({ onSave, onSkip }) {
             onClick={() => onSave(apiKey.trim(), apiSecret.trim())}
             className="flex-1 bg-[#05a70a] hover:bg-[#06c40c] text-white font-semibold py-3 rounded-xl transition-colors text-sm"
           >
-            Connect
+            {t.connectBtn}
           </button>
           <button
             onClick={onSkip}
             className="flex-1 bg-[#1a1a1a] hover:bg-[#222] text-[#888] font-semibold py-3 rounded-xl transition-colors text-sm"
           >
-            Skip — Use Public Data
+            {t.skipPublicData}
           </button>
         </div>
       </div>

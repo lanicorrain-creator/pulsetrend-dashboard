@@ -2,16 +2,15 @@
 // Public endpoints for market data, authenticated endpoints for trading.
 // OKX uses HMAC-SHA256 with timestamp + method + path + body.
 
+import { hmacSha256Base64 } from './hmac'
+
 const BASE = 'https://www.okx.com'
 
 // ── HMAC-SHA256 signing ───────────────────────────────────────────────────────
 
-async function hmacSign(message, secret) {
-  const enc = new TextEncoder()
-  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
-  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(message))
-  // OKX wants Base64, not hex
-  return btoa(String.fromCharCode(...new Uint8Array(sig)))
+function hmacSign(message, secret) {
+  // OKX wants Base64
+  return hmacSha256Base64(message, secret)
 }
 
 function getOkxKeys() {
@@ -197,6 +196,51 @@ export async function getInstrumentInfo(symbol) {
     tickSize:    parseFloat(inst.tickSz || 0.01),
     maxLeverage: parseFloat(inst.lever || 20),
   }
+}
+
+/** Set TP/SL on an open position via OKX algo orders */
+export async function setTradingStop(symbol, { slPrice, tpPrice, positionIdx }) {
+  const instId = toOkxInst(symbol)
+  const isLong = positionIdx !== '2'
+  // To close a long: side=sell, posSide=long. To close a short: side=buy, posSide=short.
+  const side    = isLong ? 'sell' : 'buy'
+  const posSide = isLong ? 'long' : 'short'
+
+  const promises = []
+
+  if (tpPrice && parseFloat(tpPrice) > 0) {
+    promises.push(
+      authPost('/api/v5/trade/order-algo', {
+        instId,
+        tdMode:    'cross',
+        side,
+        posSide,
+        ordType:   'conditional',
+        sz:        '0',          // 0 = close entire position (OKX supports this for algo orders)
+        tpTriggerPx:   String(tpPrice),
+        tpOrdPx:       '-1',     // -1 = market order on trigger
+        tpTriggerPxType: 'last',
+      }).catch(() => {})
+    )
+  }
+
+  if (slPrice && parseFloat(slPrice) > 0) {
+    promises.push(
+      authPost('/api/v5/trade/order-algo', {
+        instId,
+        tdMode:    'cross',
+        side,
+        posSide,
+        ordType:   'conditional',
+        sz:        '0',
+        slTriggerPx:   String(slPrice),
+        slOrdPx:       '-1',     // -1 = market order on trigger
+        slTriggerPxType: 'last',
+      }).catch(() => {})
+    )
+  }
+
+  await Promise.all(promises)
 }
 
 /** Verify API credentials */

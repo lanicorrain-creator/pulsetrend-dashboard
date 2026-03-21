@@ -1,11 +1,14 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
-import { RefreshCw, WifiOff, Key, Plus, X, Volume2, VolumeX, Sun, Moon } from 'lucide-react'
+import { useState, useEffect, useCallback, useRef, Component } from 'react'
+import { RefreshCw, WifiOff, Key, Plus, X, Volume2, VolumeX, Sun, Moon, Bell, Megaphone, Trash2 } from 'lucide-react'
 import ApiKeyModal from './components/ApiKeyModal'
 import CoinCard from './components/CoinCard'
 import SentimentBar from './components/SentimentBar'
 import SearchPanel from './components/SearchPanel'
-import TradingBot from './components/TradingBot'
+import MtSiaBot from './components/MtSiaBot'
+import TrendBot from './components/TrendBot'
 import EvaBot from './components/EvaBot'
+import HitRunBot from './components/HitRunBot'
+import BetaGate, { checkBetaAccess } from './components/BetaGate'
 import { ChevronDown } from 'lucide-react'
 import { getTopCoins, getTopCoinsByVolume, getBiggestGainers, getBiggestLosers, getKlines, searchFutures, getTicker } from './services/bybit'
 import * as TD from './services/twelvedata'
@@ -16,7 +19,37 @@ import { T } from './i18n'
 const TF_BASE = '5'   // 5m — main signals on cards
 const TF_HTF  = '60'  // 1h — structure reference
 
+class ErrorBoundary extends Component {
+  constructor(props) { super(props); this.state = { error: null } }
+  static getDerivedStateFromError(error) { return { error } }
+  render() {
+    if (this.state.error) {
+      return (
+        <div style={{ background: 'var(--bg-app)', minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem' }}>
+          <div style={{ background: '#1a0000', border: '1px solid #ff000044', borderRadius: '12px', padding: '2rem', maxWidth: '600px', width: '100%' }}>
+            <p style={{ color: '#ff4444', fontWeight: 'bold', marginBottom: '1rem', fontFamily: 'monospace' }}>Runtime Error — click anywhere caused a crash:</p>
+            <pre style={{ color: '#ff8888', fontSize: '12px', whiteSpace: 'pre-wrap', fontFamily: 'monospace', marginBottom: '1rem' }}>{this.state.error?.message}</pre>
+            <pre style={{ color: 'var(--text-dim)', fontSize: '10px', whiteSpace: 'pre-wrap', fontFamily: 'monospace', maxHeight: '200px', overflow: 'auto' }}>{this.state.error?.stack}</pre>
+            <button onClick={() => this.setState({ error: null })} style={{ marginTop: '1rem', background: 'var(--bg-inner)', border: '1px solid var(--border-xhi)', color: 'var(--text-main)', padding: '0.5rem 1rem', borderRadius: '8px', cursor: 'pointer' }}>Retry</button>
+          </div>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
 export default function App() {
+  const [betaUnlocked, setBetaUnlocked] = useState(() => checkBetaAccess())
+
+  if (!betaUnlocked) {
+    return <BetaGate onAccessGranted={() => setBetaUnlocked(true)} />
+  }
+
+  return <ErrorBoundary><Dashboard /></ErrorBoundary>
+}
+
+function Dashboard() {
   const [showModal,  setShowModal]  = useState(false)
   const [coinData,   setCoinData]   = useState([])
   const [loading,    setLoading]    = useState(false)
@@ -36,23 +69,128 @@ export default function App() {
   const [watchSearchOpen, setWatchSearchOpen] = useState(false)
   const [watchSort, setWatchSort] = useState('default') // 'default' | 'score' | 'change' | 'name'
   const [soundEnabled, setSoundEnabled] = useState(() => localStorage.getItem('sound_alerts') !== 'off')
-  const [botPairsByExchange, setBotPairsByExchange] = useState(() => {
+
+  // ── Lanicor Announcements ──────────────────────────────────────────────────
+  const LANICOR_URL = 'http://178.104.16.12:3005'
+  const [lanicorOpen, setLanicorOpen] = useState(false)
+  const [lanicorAnnouncements, setLanicorAnnouncements] = useState([])
+  const [lanicorUnread, setLanicorUnread] = useState(0)
+  const lanicorPollRef = useRef(null)
+
+  const fetchLanicor = useCallback(async () => {
     try {
-      const stored = JSON.parse(localStorage.getItem('bot_pairs_by_exchange') || 'null')
+      const res = await fetch(`${LANICOR_URL}/announcements`)
+      if (!res.ok) return
+      const data = await res.json()
+      const items = data.announcements || []
+      setLanicorAnnouncements(items)
+      const lastSeen = parseInt(localStorage.getItem('lanicor_last_seen') || '0')
+      const newItems = items.filter(a => a.ts > lastSeen)
+      if (newItems.length > 0) {
+        setLanicorUnread(newItems.length)
+        setLanicorOpen(true)  // auto-open when new message arrives
+      }
+    } catch {}
+  }, [])
+
+  useEffect(() => {
+    fetchLanicor()
+    lanicorPollRef.current = setInterval(fetchLanicor, 60000)
+    return () => clearInterval(lanicorPollRef.current)
+  }, [fetchLanicor])
+
+  const handleOpenLanicor = () => {
+    setLanicorOpen(v => !v)
+    if (!lanicorOpen) {
+      setLanicorUnread(0)
+      localStorage.setItem('lanicor_last_seen', Date.now().toString())
+    }
+  }
+
+  // ── Lanicor Admin ──────────────────────────────────────────────────────────
+  const [lanicorAdmin, setLanicorAdmin] = useState(() => localStorage.getItem('lanicor_admin_pw') || '')
+  const [lanicorAdminInput, setLanicorAdminInput] = useState('')
+  const [lanicorShowAdmin, setLanicorShowAdmin] = useState(false)
+  const [lanicorMsg, setLanicorMsg] = useState('')
+  const [lanicorType, setLanicorType] = useState('info')
+  const [lanicorSending, setLanicorSending] = useState(false)
+
+  const handleLanicorLogin = () => {
+    const pw = lanicorAdminInput.trim()
+    if (!pw) return
+    localStorage.setItem('lanicor_admin_pw', pw)
+    setLanicorAdmin(pw)
+    setLanicorAdminInput('')
+  }
+
+  const handleLanicorLogout = () => {
+    localStorage.removeItem('lanicor_admin_pw')
+    setLanicorAdmin('')
+    setLanicorShowAdmin(false)
+  }
+
+  const handleLanicorSend = async () => {
+    const text = lanicorMsg.trim()
+    if (!text || !lanicorAdmin) return
+    setLanicorSending(true)
+    try {
+      const res = await fetch(`${LANICOR_URL}/announcements`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${lanicorAdmin}` },
+        body: JSON.stringify({ text, type: lanicorType }),
+      })
+      const data = await res.json()
+      if (data.ok) {
+        setLanicorMsg('')
+        fetchLanicor()
+      }
+    } catch {}
+    setLanicorSending(false)
+  }
+
+  const handleLanicorDelete = async (id) => {
+    if (!lanicorAdmin) return
+    try {
+      await fetch(`${LANICOR_URL}/announcements/${id}`, {
+        method: 'DELETE',
+        headers: { 'Authorization': `Bearer ${lanicorAdmin}` },
+      })
+      fetchLanicor()
+    } catch {}
+  }
+  const [trendBotPairsByExchange, setTrendBotPairsByExchange] = useState(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem('trend_bot_pairs_by_exchange') || 'null')
       if (stored && (stored.bybit || stored.okx || stored.binance)) return stored
-      // Migrate legacy flat bot_pairs into bybit bucket
-      const legacy = JSON.parse(localStorage.getItem('bot_pairs') || '[]')
-      return { bybit: legacy, okx: [], binance: [] }
+      return { bybit: [], okx: [], binance: [] }
     } catch { return { bybit: [], okx: [], binance: [] } }
   })
-  const [botActiveTab, setBotActiveTab] = useState('bybit') // which exchange tab is active in TradingBot
+  const [trendBotActiveTab, setTrendBotActiveTab] = useState('bybit')
+  const [trendBotOpen, setTrendBotOpen] = useState(false)
+  const [evaBotPairsByExchange, setEvaBotPairsByExchange] = useState(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem('eva_bot_pairs_by_exchange') || 'null')
+      if (stored && (stored.bybit || stored.okx || stored.binance)) return stored
+      return { bybit: [], okx: [], binance: [] }
+    } catch { return { bybit: [], okx: [], binance: [] } }
+  })
+  const [evaBotActiveTab, setEvaBotActiveTab] = useState('bybit')
+  const [evaBotOpen, setEvaBotOpen] = useState(false)
+  const [hitrunBotPairsByExchange, setHitrunBotPairsByExchange] = useState(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem('hitrun_bot_pairs_by_exchange') || 'null')
+      if (stored && (stored.bybit || stored.okx || stored.binance)) return stored
+      return { bybit: [], okx: [], binance: [] }
+    } catch { return { bybit: [], okx: [], binance: [] } }
+  })
+  const [hitrunBotActiveTab, setHitrunBotActiveTab] = useState('bybit')
+  const [hitrunBotOpen, setHitrunBotOpen] = useState(false)
   const [lang, setLang] = useState(() => localStorage.getItem('lang') || 'en')
   const t = T[lang]
-  const [botOpen, setBotOpen] = useState(false)
-  const [evaPairs, setEvaPairs] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('eva_pairs') || '[]') } catch { return [] }
+  const [mtSiaPairs, setMtSiaPairs] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('mt_sia_pairs') || '[]') } catch { return [] }
   })
-  const [evaOpen, setEvaOpen] = useState(false)
+  const [mtSiaOpen, setMtSiaOpen] = useState(false)
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'dark')
 
   // ── Mode toggle (Crypto / MetaTrader) ───────────────────────────────────
@@ -84,13 +222,30 @@ export default function App() {
   const prevSignalKeysRef = useRef(new Set())
   const watchSearchRef = useRef(null)
   const intervalRef = useRef(null)
+  const marketCapDataRef = useRef([])
   const watchIntervalRef = useRef(null)
   const mtIntervalRef = useRef(null)
   const mtWatchIntervalRef = useRef(null)
   const mtWatchSearchRef = useRef(null)
 
+  // On startup: restore keys from file backup if localStorage is missing them (e.g. after reinstall)
   useEffect(() => {
-    if (!localStorage.getItem('bybit_key_set')) setShowModal(true)
+    const isElectron = typeof window.electronAPI?.loadKeys === 'function'
+    if (isElectron && !localStorage.getItem('bybit_key_set')) {
+      window.electronAPI.loadKeys().then(saved => {
+        if (saved?.bybit_key) {
+          localStorage.setItem('bybit_key',     saved.bybit_key)
+          localStorage.setItem('bybit_secret',  saved.bybit_secret || '')
+          localStorage.setItem('bybit_key_set', '1')
+          if (saved.okx_key)    { localStorage.setItem('okx_key',    saved.okx_key);    localStorage.setItem('okx_secret',    saved.okx_secret    || ''); localStorage.setItem('okx_passphrase', saved.okx_passphrase || '') }
+          if (saved.bnb_key)    { localStorage.setItem('bnb_key',    saved.bnb_key);    localStorage.setItem('bnb_secret',    saved.bnb_secret    || '') }
+        } else {
+          setShowModal(true)
+        }
+      }).catch(() => setShowModal(true))
+    } else if (!localStorage.getItem('bybit_key_set')) {
+      setShowModal(true)
+    }
   }, [])
 
   const handleSave = (key, secret) => {
@@ -99,6 +254,18 @@ export default function App() {
       localStorage.setItem('bybit_secret', secret)
     }
     localStorage.setItem('bybit_key_set', '1')
+    // Back up all keys to file so they survive reinstalls (Electron only)
+    if (typeof window.electronAPI?.saveKeys === 'function') {
+      window.electronAPI.saveKeys({
+        bybit_key:       localStorage.getItem('bybit_key')       || '',
+        bybit_secret:    localStorage.getItem('bybit_secret')    || '',
+        okx_key:         localStorage.getItem('okx_key')         || '',
+        okx_secret:      localStorage.getItem('okx_secret')      || '',
+        okx_passphrase:  localStorage.getItem('okx_passphrase')  || '',
+        bnb_key:         localStorage.getItem('bnb_key')         || '',
+        bnb_secret:      localStorage.getItem('bnb_secret')      || '',
+      })
+    }
     setShowModal(false)
   }
 
@@ -167,15 +334,17 @@ export default function App() {
         tickers.map(async (ticker) => {
           try {
             // Fetch all required timeframes in parallel (including 1m for candle color)
+            // k3m at 17280 = 60 days (used by Kite+Goose backtest). k1m at 2880 for EMA200 warmup.
+            // k5m at 17280 = 60 days. HTF bars scaled to match 60-day window.
             const [klines1m, klines3m, klines5m, klines15m, klines30m, klines1h, klines3h, klines4h, klines8h, klines1d] = await Promise.all([
-              getKlines(ticker.symbol, '1',    3000),
-              getKlines(ticker.symbol, '3',    3000),
-              getKlines(ticker.symbol, '5',    3000),
-              getKlines(ticker.symbol, '15',   3000),
-              getKlines(ticker.symbol, '30',   3000),
-              getKlines(ticker.symbol, '60',   200),
-              getKlines(ticker.symbol, '180',  200),
-              getKlines(ticker.symbol, '240',  200),
+              getKlines(ticker.symbol, '1',    2880),
+              getKlines(ticker.symbol, '3',    17280),
+              getKlines(ticker.symbol, '5',    17280), // 60 days of 5m bars
+              getKlines(ticker.symbol, '15',   5760),  // 60 days of 15m bars
+              getKlines(ticker.symbol, '30',   2880),  // 60 days of 30m bars
+              getKlines(ticker.symbol, '60',   1440),  // 60 days of 1h bars
+              getKlines(ticker.symbol, '180',  480),   // 60 days of 3h bars (480 × 3h = 60d)
+              getKlines(ticker.symbol, '240',  360),   // 60 days of 4h bars (360 × 4h = 60d)
               getKlines(ticker.symbol, '480',  200),
               getKlines(ticker.symbol, 'D',    200),
             ])
@@ -207,7 +376,7 @@ export default function App() {
               ema200_5m: calcEma200(klines5m),
             }
             const sig1h = calcSignals(klines1h, TF_HTF,  htfVwaps)
-            const sig   = calcSignals(klines5m, TF_BASE, htfVwaps, crossEmas)
+            const sig   = calcSignals(klines5m, TF_BASE, htfVwaps, crossEmas, { k30m: klines30m, k1h: klines1h, k3h: klines3h, k4h: klines4h })
             // Rocket regime: scan 1H bars with per-bar aligned VWAP+EMA data
             const rocket = calcRocketRegime({
               k1m: klines1m, k5m: klines5m, k30m: klines30m, k1h: klines1h,
@@ -225,7 +394,7 @@ export default function App() {
               sig.trendDurationMs     = calcTrendDuration(klines1m, klines5m)
               sig.priceAction         = calcPriceActionDuration(klines1m)
             }
-            return { ticker, signal: sig, klines: { k1m: klines1m, k3m: klines3m, k5m: klines5m, k15m: klines15m, k30m: klines30m }, htfVwaps, crossEmas }
+            return { ticker, signal: sig, klines: { k1m: klines1m, k3m: klines3m, k5m: klines5m, k15m: klines15m, k30m: klines30m, k1h: klines1h, k3h: klines3h, k4h: klines4h, k8h: k8hData, k1d: klines1d }, htfVwaps, crossEmas }
           } catch {
             return { ticker, signal: null }
           }
@@ -239,6 +408,7 @@ export default function App() {
       if (btcRocket !== 0) setBtcRocketState(btcRocket)
       const finalData = withSignals.map(d => ({ ...d, btcRocket }))
       setCoinData(finalData)
+      if (sortMode === 'marketcap') marketCapDataRef.current = finalData
       detectNewSignals(finalData)
       setLastUpdate(new Date())
     } catch (e) {
@@ -259,14 +429,14 @@ export default function App() {
   const fetchCoinSignal = useCallback(async (symbol) => {
     const ticker = await getTicker(symbol)
     const [klines1m, klines3m, klines5m, klines15m, klines30m, klines1h, klines3h, klines4h, klines8h, klines1d] = await Promise.all([
-      getKlines(symbol, '1',   3000),
-      getKlines(symbol, '3',   3000),
-      getKlines(symbol, '5',   3000),
-      getKlines(symbol, '15',  3000),
-      getKlines(symbol, '30',  3000),
-      getKlines(symbol, '60',  200),
-      getKlines(symbol, '180', 200),
-      getKlines(symbol, '240', 200),
+      getKlines(symbol, '1',   2880),
+      getKlines(symbol, '3',   17280),
+      getKlines(symbol, '5',   17280), // 60 days of 5m bars
+      getKlines(symbol, '15',  5760),  // 60 days of 15m bars
+      getKlines(symbol, '30',  2880),  // 60 days of 30m bars
+      getKlines(symbol, '60',  1440),  // 60 days of 1h bars
+      getKlines(symbol, '180', 480),   // 60 days of 3h bars
+      getKlines(symbol, '240', 360),   // 60 days of 4h bars
       getKlines(symbol, '480', 200),
       getKlines(symbol, 'D',   200),
     ])
@@ -281,7 +451,7 @@ export default function App() {
     const htfVwaps = { v30: calcVwap(klines30m), v60: calcVwap(klines1h), v180: calcVwap(klines3h), v240: calcVwap(klines4h), v480: calcVwap(k8hData), v1440: calcVwap(klines1d) }
     const crossEmas = { ema200_1m: calcEma200(klines1m), ema200_5m: calcEma200(klines5m) }
     const sig1h = calcSignals(klines1h, TF_HTF,  htfVwaps)
-    const sig   = calcSignals(klines5m, TF_BASE, htfVwaps, crossEmas)
+    const sig   = calcSignals(klines5m, TF_BASE, htfVwaps, crossEmas, { k30m: klines30m, k1h: klines1h, k3h: klines3h, k4h: klines4h })
     const rocket = calcRocketRegime({ k1m: klines1m, k5m: klines5m, k30m: klines30m, k1h: klines1h, k3h: klines3h, k4h: klines4h, k8h: k8hData, k1d: klines1d })
     if (sig) {
       sig.symbol = symbol
@@ -295,7 +465,7 @@ export default function App() {
       sig.trendDurationMs     = calcTrendDuration(klines1m, klines5m)
       sig.priceAction         = calcPriceActionDuration(klines1m)
     }
-    return { ticker, signal: sig, klines: { k1m: klines1m, k3m: klines3m, k5m: klines5m, k15m: klines15m, k30m: klines30m }, htfVwaps, crossEmas }
+    return { ticker, signal: sig, klines: { k1m: klines1m, k3m: klines3m, k5m: klines5m, k15m: klines15m, k30m: klines30m, k1h: klines1h, k3h: klines3h, k4h: klines4h, k8h: k8hData, k1d: klines1d }, htfVwaps, crossEmas }
   }, [])
 
   const fetchWatchlist = useCallback(async () => {
@@ -366,7 +536,7 @@ export default function App() {
     const htfVwaps = { v30: calcVwap(klines30m), v60: calcVwap(klines1h), v180: null, v240: calcVwap(klines4h), v480: calcVwap(k8hData), v1440: calcVwap(klines1d) }
     const crossEmas = { ema200_1m: calcEma200(klines1m), ema200_5m: calcEma200(klines5m) }
     const sig1h = calcSignals(klines1h, TF_HTF, htfVwaps)
-    const sig = calcSignals(klines5m, TF_BASE, htfVwaps, crossEmas)
+    const sig = calcSignals(klines5m, TF_BASE, htfVwaps, crossEmas, { k30m: klines30m, k1h: klines1h, k3h: null, k4h: klines4h })
     const rocket = calcRocketRegime({ k1m: klines1m, k5m: klines5m, k30m: klines30m, k1h: klines1h, k3h: null, k4h: klines4h, k8h: k8hData, k1d: klines1d })
     if (sig) {
       sig.symbol = symbol
@@ -380,7 +550,7 @@ export default function App() {
       sig.trendDurationMs     = calcTrendDuration(klines1m, klines5m)
       sig.priceAction         = calcPriceActionDuration(klines1m)
     }
-    return { ticker, signal: sig, klines: { k1m: klines1m, k3m: null, k5m: klines5m, k15m: klines15m, k30m: klines30m }, htfVwaps, crossEmas }
+    return { ticker, signal: sig, klines: { k1m: klines1m, k3m: null, k5m: klines5m, k15m: klines15m, k30m: klines30m, k1h: klines1h, k3h: null, k4h: klines4h, k8h: k8hData, k1d: klines1d }, htfVwaps, crossEmas }
   }, [])
 
   // Single-symbol fetch (for watchlist)
@@ -388,8 +558,8 @@ export default function App() {
     const ticker = await TD.getTicker(symbol)
     // Fetch intervals sequentially (respects rate limit queue)
     const intervals = [
-      ['1',   5000], ['5',   5000], ['15',  1000], ['30',  500],
-      ['60',  500],  ['240', 300],  ['D',   300],
+      ['1',   5000], ['5',   5000], ['15',  2000], ['30',  5000],
+      ['60',  5000], ['240', 5000], ['D',   1000],
     ]
     const klinesMap = {}
     for (const [iv, lim] of intervals) {
@@ -409,12 +579,17 @@ export default function App() {
       const symbols = tickers.map(t => t.symbol)
 
       // 7 API calls: one per interval, each fetching all symbols in batch
-      // Total = 8 calls (vs. 1 + 7×N before)
-      // 5m: 5000 candles = ~17 days history for rich signal stats
-      // 1m: 5000 candles = ~3.5 days for trend/price-action indicators
+      // Grow plan: 5000 candle max per request
+      // 5m:  5000 candles = ~17 days  → SIA backtest depth
+      // 30m: 5000 candles = ~104 days → HTF VWAP alignment for full 5m history
+      // 1h:  5000 candles = ~208 days → HTF VWAP alignment
+      // 4h:  5000 candles = ~833 days → HTF VWAP alignment
+      // TwelveData batch limit: symbols × outputsize must be ≤ 100,000
+      const maxPerSymbol = Math.floor(100000 / symbols.length)
+      const cap = (n) => Math.min(n, maxPerSymbol)
       const intervals = [
-        ['1',   5000], ['5',   5000], ['15',  1000], ['30',  500],
-        ['60',  500],  ['240', 300],  ['D',   300],
+        ['1',   cap(500)],  ['5',   cap(5000)], ['15',  cap(1000)], ['30',  cap(1500)],
+        ['60',  cap(1500)], ['240', cap(1000)], ['D',   cap(500)],
       ]
       const klinesMap = {}
       for (const [iv, lim] of intervals) {
@@ -484,65 +659,136 @@ export default function App() {
     setMtWatchSearchOpen(true)
   }
 
-  const handleSaveTdKey = () => {
-    if (tdKeyInput.trim()) {
-      TD.setApiKey(tdKeyInput.trim())
+  const handleSaveTdKey = async () => {
+    if (!tdKeyInput.trim()) return
+    TD.setApiKey(tdKeyInput.trim())
+    setMtError(null)
+    // Validate key with a lightweight ping before accepting
+    try {
+      await TD.getByCategory('forex', 1)
       setTdKeyInput('')
       setTdKeySet(true)
-      setMtError(null)
       setMtCoinData([])
       fetchMT()
+    } catch (e) {
+      setMtError(`API key error: ${e.message}`)
+      TD.setApiKey('')  // clear bad key
     }
   }
 
-  // ── Bot pairs ──────────────────────────────────────────────────────────────
+  // ── MT SIA pairs ──────────────────────────────────────────────────────────
   useEffect(() => {
-    localStorage.setItem('bot_pairs_by_exchange', JSON.stringify(botPairsByExchange))
-  }, [botPairsByExchange])
+    localStorage.setItem('mt_sia_pairs', JSON.stringify(mtSiaPairs))
+  }, [mtSiaPairs])
 
-  // Flat list of all bot pairs across all exchanges (for CoinCard duplicate detection)
-  const allBotPairs = [
-    ...(botPairsByExchange.bybit || []),
-    ...(botPairsByExchange.okx || []),
-    ...(botPairsByExchange.binance || []),
+  const addMtSiaPair = (symbol, _tf, _tfLabel, cfg = {}) => {
+    if (mtSiaPairs.some(p => p.symbol === symbol)) return
+    setMtSiaPairs(prev => [...prev.filter(p => p.symbol !== symbol), {
+      symbol, tf: '60', tfLabel: '1h',
+      amount: cfg.amount || null,
+      leverage: cfg.leverage || null,
+    }])
+  }
+
+  const removeMtSiaPair = (pairKey) => {
+    setMtSiaPairs(prev => prev.filter(p => `${p.symbol}_${p.tf}` !== pairKey))
+  }
+
+  const clearMtSiaPairs = () => {
+    setMtSiaPairs([])
+  }
+
+  // ── Trend Bot pairs ────────────────────────────────────────────────────────
+  useEffect(() => {
+    localStorage.setItem('trend_bot_pairs_by_exchange', JSON.stringify(trendBotPairsByExchange))
+  }, [trendBotPairsByExchange])
+
+  const allTrendBotPairs = [
+    ...(trendBotPairsByExchange.bybit || []),
+    ...(trendBotPairsByExchange.okx || []),
+    ...(trendBotPairsByExchange.binance || []),
   ]
 
-  const addBotPair = (symbol, tf, tfLabel) => {
-    const ex = botActiveTab // add to whichever exchange tab is currently active in TradingBot
-    setBotPairsByExchange(prev => {
+  const addTrendBotPair = (symbol, tf, tfLabel, cfg = {}) => {
+    const ex = trendBotActiveTab
+    setTrendBotPairsByExchange(prev => {
       const list = prev[ex] || []
-      if (list.some(p => p.symbol === symbol && p.tf === tf)) return prev // exact same already added
-      return { ...prev, [ex]: [...list.filter(p => p.symbol !== symbol), { symbol, tf, tfLabel }] }
+      const entry = { symbol, tf, tfLabel, ...cfg }
+      return { ...prev, [ex]: [...list.filter(p => p.symbol !== symbol), entry] }
     })
   }
 
-  const removeBotPair = (exchange, pairKey) => {
-    setBotPairsByExchange(prev => ({
+  const removeTrendBotPair = (exchange, pairKey) => {
+    setTrendBotPairsByExchange(prev => ({
       ...prev,
       [exchange]: (prev[exchange] || []).filter(p => `${p.symbol}_${p.tf}` !== pairKey)
     }))
   }
 
-  const clearBotPairs = (exchange) => {
-    setBotPairsByExchange(prev => ({ ...prev, [exchange]: [] }))
+  const clearTrendBotPairs = (exchange) => {
+    setTrendBotPairsByExchange(prev => ({ ...prev, [exchange]: [] }))
   }
 
-  // ── EVA pairs ─────────────────────────────────────────────────────────────
+  // ── EVA Bot pairs ──────────────────────────────────────────────────────────
   useEffect(() => {
-    localStorage.setItem('eva_pairs', JSON.stringify(evaPairs))
-  }, [evaPairs])
+    localStorage.setItem('eva_bot_pairs_by_exchange', JSON.stringify(evaBotPairsByExchange))
+  }, [evaBotPairsByExchange])
 
-  const addEvaPair = (symbol, tf, tfLabel) => {
-    if (evaPairs.some(p => p.symbol === symbol && p.tf === tf)) return
-    setEvaPairs(prev => [...prev.filter(p => p.symbol !== symbol), { symbol, tf, tfLabel }])
+  const allEvaBotPairs = [
+    ...(evaBotPairsByExchange.bybit || []),
+    ...(evaBotPairsByExchange.okx || []),
+    ...(evaBotPairsByExchange.binance || []),
+  ]
+
+  const addEvaBotPair = (symbol, tf, tfLabel, cfg = {}) => {
+    const ex = evaBotActiveTab
+    setEvaBotPairsByExchange(prev => {
+      const list = prev[ex] || []
+      const entry = { symbol, tf, tfLabel, ...cfg }
+      return { ...prev, [ex]: [...list.filter(p => p.symbol !== symbol), entry] }
+    })
   }
 
-  const removeEvaPair = (pairKey) => {
-    setEvaPairs(prev => prev.filter(p => `${p.symbol}_${p.tf}` !== pairKey))
+  const removeEvaBotPair = (exchange, pairKey) => {
+    setEvaBotPairsByExchange(prev => ({
+      ...prev,
+      [exchange]: (prev[exchange] || []).filter(p => `${p.symbol}_${p.tf}` !== pairKey)
+    }))
   }
 
-  const clearEvaPairs = () => {
-    setEvaPairs([])
+  const clearEvaBotPairs = (exchange) => {
+    setEvaBotPairsByExchange(prev => ({ ...prev, [exchange]: [] }))
+  }
+
+  // ── Hit & Run Bot pairs ─────────────────────────────────────────────────────
+  useEffect(() => {
+    localStorage.setItem('hitrun_bot_pairs_by_exchange', JSON.stringify(hitrunBotPairsByExchange))
+  }, [hitrunBotPairsByExchange])
+
+  const allHitrunBotPairs = [
+    ...(hitrunBotPairsByExchange.bybit || []),
+    ...(hitrunBotPairsByExchange.okx || []),
+    ...(hitrunBotPairsByExchange.binance || []),
+  ]
+
+  const addHitrunBotPair = (symbol, tf, tfLabel, cfg = {}) => {
+    const ex = hitrunBotActiveTab
+    setHitrunBotPairsByExchange(prev => {
+      const list = prev[ex] || []
+      const entry = { symbol, tf, tfLabel, ...cfg }
+      return { ...prev, [ex]: [...list.filter(p => p.symbol !== symbol), entry] }
+    })
+  }
+
+  const removeHitrunBotPair = (exchange, pairKey) => {
+    setHitrunBotPairsByExchange(prev => ({
+      ...prev,
+      [exchange]: (prev[exchange] || []).filter(p => `${p.symbol}_${p.tf}` !== pairKey)
+    }))
+  }
+
+  const clearHitrunBotPairs = (exchange) => {
+    setHitrunBotPairsByExchange(prev => ({ ...prev, [exchange]: [] }))
   }
 
   return (
@@ -551,6 +797,7 @@ export default function App() {
         <ApiKeyModal
           onSave={handleSave}
           onSkip={() => { localStorage.setItem('bybit_key_set', '1'); setShowModal(false) }}
+          t={t}
         />
       )}
 
@@ -587,7 +834,7 @@ export default function App() {
             <button
               onClick={() => setSoundEnabled(v => !v)}
               className={`p-2 rounded-xl bg-[#141414] border transition-colors ${soundEnabled ? 'border-[#05a70a44]' : 'border-[#222] hover:border-[#444]'}`}
-              title={soundEnabled ? 'Sound alerts ON' : 'Sound alerts OFF'}
+              title={soundEnabled ? t.soundAlertsOn : t.soundAlertsOff}
             >
               {soundEnabled ? <Volume2 size={15} className="text-[#05a70a]" /> : <VolumeX size={15} className="text-[#555]" />}
             </button>
@@ -596,7 +843,7 @@ export default function App() {
             <button
               onClick={() => setTheme(t => t === 'dark' ? 'light' : 'dark')}
               className="p-2 rounded-xl bg-[#141414] border border-[#222] hover:border-[#444] transition-colors"
-              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={theme === 'dark' ? t.switchToLight : t.switchToDark}
             >
               {theme === 'dark'
                 ? <Sun size={15} className="text-[#888] hover:text-white" />
@@ -608,10 +855,140 @@ export default function App() {
             <button
               onClick={() => setLang(l => l === 'en' ? 'sl' : 'en')}
               className="px-2.5 py-1.5 rounded-xl bg-[#141414] border border-[#222] hover:border-[#444] transition-colors text-[11px] font-bold text-[#888] hover:text-white"
-              title={lang === 'en' ? 'Switch to Slovenian' : 'Switch to English'}
+              title={lang === 'en' ? t.switchToSlovenian : t.switchToEnglish}
             >
               {lang === 'en' ? '🇸🇮 SL' : '🇬🇧 EN'}
             </button>
+
+            {/* Lanicor bell */}
+            <div className="relative">
+              <button
+                onClick={handleOpenLanicor}
+                className={`p-2 rounded-xl bg-[#141414] border transition-colors ${lanicorOpen ? 'border-[#f59e0b44] bg-[#f59e0b0a]' : 'border-[#222] hover:border-[#444]'}`}
+                title="Lanicor"
+              >
+                <Bell size={15} className={lanicorOpen ? 'text-[#f59e0b]' : 'text-[#888]'} />
+                {lanicorUnread > 0 && (
+                  <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#f59e0b] text-[#000] text-[9px] font-bold flex items-center justify-center">
+                    {lanicorUnread > 9 ? '9+' : lanicorUnread}
+                  </span>
+                )}
+              </button>
+
+              {/* Lanicor panel */}
+              {lanicorOpen && (
+                <div className="absolute top-full right-0 mt-2 w-[340px] bg-[#0d0d0d] border border-[#2a2a2a] rounded-2xl shadow-2xl overflow-hidden z-50">
+                  {/* Header */}
+                  <div className="flex items-center justify-between px-4 py-3 border-b border-[#1a1a1a]">
+                    <div className="flex items-center gap-2">
+                      <Megaphone size={14} className="text-[#f59e0b]" />
+                      <span className="text-white font-bold text-[13px] select-none cursor-default" onClick={(e) => { if (e.detail === 3) setLanicorShowAdmin(v => !v) }}>Lanicor</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {lanicorAdmin && (
+                        <button onClick={() => setLanicorShowAdmin(v => !v)} className={`text-[10px] font-bold px-2 py-0.5 rounded-md transition-colors ${lanicorShowAdmin ? 'bg-[#f59e0b22] text-[#f59e0b]' : 'text-[#333] hover:text-[#888]'}`}>
+                          Admin
+                        </button>
+                      )}
+                      <button onClick={() => setLanicorOpen(false)} className="text-[#444] hover:text-[#888] transition-colors">
+                        <X size={14} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Admin compose */}
+                  {lanicorAdmin && lanicorShowAdmin && (
+                    <div className="px-3 py-3 border-b border-[#1a1a1a] bg-[#0a0a0a]">
+                      <textarea
+                        value={lanicorMsg}
+                        onChange={e => setLanicorMsg(e.target.value)}
+                        placeholder="Write a message..."
+                        className="w-full bg-[#141414] border border-[#222] rounded-lg px-3 py-2 text-[12px] text-white placeholder-[#333] resize-none focus:outline-none focus:border-[#f59e0b44]"
+                        rows={3}
+                      />
+                      <div className="flex items-center justify-between mt-2">
+                        <div className="flex gap-1.5">
+                          {[['info', '#3b82f6'], ['warning', '#f59e0b'], ['success', '#05a70a']].map(([t, c]) => (
+                            <button
+                              key={t}
+                              onClick={() => setLanicorType(t)}
+                              className="w-5 h-5 rounded-full border-2 transition-all flex items-center justify-center"
+                              style={{ borderColor: lanicorType === t ? c : '#222', background: lanicorType === t ? c + '22' : 'transparent' }}
+                              title={t}
+                            >
+                              <span className="w-2 h-2 rounded-full" style={{ background: c }} />
+                            </button>
+                          ))}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button onClick={handleLanicorLogout} className="text-[9px] text-[#333] hover:text-[#666]">Logout</button>
+                          <button
+                            onClick={handleLanicorSend}
+                            disabled={!lanicorMsg.trim() || lanicorSending}
+                            className="px-3 py-1 rounded-lg bg-[#f59e0b] text-black text-[11px] font-bold hover:bg-[#d97706] transition-colors disabled:opacity-30"
+                          >
+                            {lanicorSending ? 'Sending...' : 'Send'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Admin login (hidden, triple-tap the header Lanicor text to reveal) */}
+                  {!lanicorAdmin && lanicorShowAdmin && (
+                    <div className="px-3 py-3 border-b border-[#1a1a1a] bg-[#0a0a0a]">
+                      <div className="flex gap-2">
+                        <input
+                          type="password"
+                          value={lanicorAdminInput}
+                          onChange={e => setLanicorAdminInput(e.target.value)}
+                          onKeyDown={e => e.key === 'Enter' && handleLanicorLogin()}
+                          placeholder="Admin password"
+                          className="flex-1 bg-[#141414] border border-[#222] rounded-lg px-3 py-1.5 text-[11px] text-white placeholder-[#333] focus:outline-none focus:border-[#f59e0b44]"
+                        />
+                        <button onClick={handleLanicorLogin} className="px-3 py-1.5 rounded-lg bg-[#f59e0b] text-black text-[11px] font-bold hover:bg-[#d97706]">
+                          Login
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Feed */}
+                  <div className="max-h-[360px] overflow-y-auto">
+                    {lanicorAnnouncements.length === 0 ? (
+                      <div className="px-4 py-8 text-center text-[#333] text-[11px]">No announcements yet</div>
+                    ) : (
+                      lanicorAnnouncements.map(a => {
+                        const typeColor = a.type === 'warning' ? '#f59e0b' : a.type === 'success' ? '#05a70a' : '#3b82f6'
+                        const typeBg    = a.type === 'warning' ? '#f59e0b0d' : a.type === 'success' ? '#05a70a0d' : '#3b82f60d'
+                        const date = new Date(a.ts)
+                        const now  = new Date()
+                        const isToday = date.toDateString() === now.toDateString()
+                        const timeStr = isToday
+                          ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                          : date.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                        return (
+                          <div key={a.id} className="px-4 py-3 border-b border-[#111] last:border-0 group" style={{ background: typeBg }}>
+                            <div className="flex items-start gap-2.5">
+                              <span className="w-1.5 h-1.5 rounded-full mt-1.5 flex-shrink-0" style={{ background: typeColor }} />
+                              <div className="flex-1 min-w-0">
+                                <p className="text-[#ccc] text-[12px] leading-relaxed">{a.text}</p>
+                                <p className="text-[#444] text-[10px] mt-1">{timeStr}</p>
+                              </div>
+                              {lanicorAdmin && (
+                                <button onClick={() => handleLanicorDelete(a.id)} className="opacity-0 group-hover:opacity-100 text-[#333] hover:text-[#f66] transition-all mt-0.5">
+                                  <Trash2 size={12} />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )
+                      })
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
 
             <button
               onClick={() => setShowModal(true)}
@@ -644,12 +1021,12 @@ export default function App() {
 
         {error && (
           <div className="bg-[#ff000011] border border-[#ff000033] rounded-xl p-4 text-[#ff6666] text-sm flex items-center gap-2">
-            <WifiOff size={16} /> {error} — Check connection or refresh.
+            <WifiOff size={16} /> {error} — {t.checkConnection}
           </div>
         )}
 
-        {(sortMode === 'watchlist' ? watchlistData.length > 0 : coinData.length > 0) && (
-          <SentimentBar coinData={coinData} watchlistData={watchlistData} sortMode={sortMode} btcRocket={btcRocketState} btcSignal={(coinData.find(d => d.ticker?.symbol === 'BTCUSDT') || watchlistData.find(d => d.ticker?.symbol === 'BTCUSDT'))?.signal ?? null} t={t} />
+        {mode === 'crypto' && (marketCapDataRef.current.length > 0 || (sortMode === 'watchlist' && watchlistData.length > 0)) && (
+          <SentimentBar coinData={marketCapDataRef.current} watchlistData={watchlistData} sortMode={sortMode} btcRocket={btcRocketState} btcSignal={(marketCapDataRef.current.find(d => d.ticker?.symbol === 'BTCUSDT') || watchlistData.find(d => d.ticker?.symbol === 'BTCUSDT'))?.signal ?? null} t={t} />
         )}
 
         {/* Top 10 */}
@@ -669,11 +1046,11 @@ export default function App() {
                 {dropOpen && (
                   <div className="absolute top-full left-0 mt-1 bg-[#141414] border border-[#222] rounded-xl overflow-hidden z-50 min-w-[200px]">
                     {[
-                      { key: 'marketcap', label: t.topByMarketCap },
-                      { key: 'volume',    label: t.topByVolume },
-                      { key: 'gainers',   label: t.biggestGainers },
-                      { key: 'losers',    label: t.biggestLosers },
-                      { key: 'watchlist', label: t.myWatchlist },
+                      { key: 'marketcap',   label: t.topByMarketCap },
+                      { key: 'volume',      label: t.topByVolume },
+                      { key: 'gainers',     label: t.biggestGainers },
+                      { key: 'losers',      label: t.biggestLosers },
+                      { key: 'watchlist',   label: t.myWatchlist },
                     ].map(opt => (
                       <button
                         key={opt.key}
@@ -718,40 +1095,56 @@ export default function App() {
               </div>
             )}
 
-            {/* Bot button — SIA for crypto, EVA for metatrader */}
+            {/* Bot button — Nova for crypto, EVA for metatrader */}
             {mode === 'crypto' && (
-              <button
-                onClick={() => setBotOpen(o => !o)}
-                className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-sm font-bold transition-all ${
-                  botOpen
-                    ? 'bg-[#05a70a22] border-[#05a70a44] text-[#05a70a]'
-                    : 'bg-[#141414] border-[#222] text-[#888] hover:border-[#444] hover:text-white'
-                }`}
-              >
-                <span className={`text-base leading-none ${botOpen ? 'animate-pulse' : ''}`}>👩</span>
-                SIA
-                {allBotPairs.length > 0 && (
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${botOpen ? 'bg-[#05a70a33] text-[#05a70a]' : 'bg-[#222] text-[#555]'}`}>
-                    {allBotPairs.length}
-                  </span>
-                )}
-              </button>
+              <>
+                <TrendBot
+                  trendBotPairsByExchange={trendBotPairsByExchange}
+                  onRemovePair={removeTrendBotPair}
+                  onClearPairs={clearTrendBotPairs}
+                  open={trendBotOpen}
+                  onToggleOpen={setTrendBotOpen}
+                  activeTab={trendBotActiveTab}
+                  onTabChange={setTrendBotActiveTab}
+                  t={t}
+                />
+                <EvaBot
+                  evaBotPairsByExchange={evaBotPairsByExchange}
+                  onRemovePair={removeEvaBotPair}
+                  onClearPairs={clearEvaBotPairs}
+                  open={evaBotOpen}
+                  onToggleOpen={setEvaBotOpen}
+                  activeTab={evaBotActiveTab}
+                  onTabChange={setEvaBotActiveTab}
+                  t={t}
+                />
+                <HitRunBot
+                  hitrunBotPairsByExchange={hitrunBotPairsByExchange}
+                  onRemovePair={removeHitrunBotPair}
+                  onClearPairs={clearHitrunBotPairs}
+                  open={hitrunBotOpen}
+                  onToggleOpen={setHitrunBotOpen}
+                  activeTab={hitrunBotActiveTab}
+                  onTabChange={setHitrunBotActiveTab}
+                  t={t}
+                />
+              </>
             )}
 
             {mode === 'metatrader' && (
               <button
-                onClick={() => setEvaOpen(o => !o)}
+                onClick={() => setMtSiaOpen(o => !o)}
                 className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-sm font-bold transition-all ${
-                  evaOpen
-                    ? 'bg-[#818cf822] border-[#818cf844] text-[#818cf8]'
+                  mtSiaOpen
+                    ? 'bg-[#7c3aed22] border-[#7c3aed44] text-[#7c3aed]'
                     : 'bg-[#141414] border-[#222] text-[#888] hover:border-[#444] hover:text-white'
                 }`}
               >
-                <span className={`text-base leading-none ${evaOpen ? 'animate-pulse' : ''}`}>👩‍💼</span>
-                EVA
-                {evaPairs.length > 0 && (
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${evaOpen ? 'bg-[#818cf833] text-[#818cf8]' : 'bg-[#222] text-[#555]'}`}>
-                    {evaPairs.length}
+                <span className={`text-base leading-none ${mtSiaOpen ? 'animate-pulse' : ''}`}>👧</span>
+                SIA
+                {mtSiaPairs.length > 0 && (
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${mtSiaOpen ? 'bg-[#7c3aed33] text-[#7c3aed]' : 'bg-[#222] text-[#555]'}`}>
+                    {mtSiaPairs.length}
                   </span>
                 )}
               </button>
@@ -855,7 +1248,7 @@ export default function App() {
                       if (watchSort === 'name') return (a.ticker?.symbol ?? '').localeCompare(b.ticker?.symbol ?? '')
                       return 0
                     }).map((d) => (
-                      <CoinCard key={d.ticker?.symbol} data={d} rank={null} onAddToBot={addBotPair} botPairs={allBotPairs} t={t} />
+                      <CoinCard key={d.ticker?.symbol} data={d} rank={null} onAddToTrendBot={addTrendBotPair} trendBotPairs={allTrendBotPairs} onAddToEvaBot={addEvaBotPair} evaBotPairs={allEvaBotPairs} onAddToHitrunBot={addHitrunBotPair} hitrunBotPairs={allHitrunBotPairs} t={t} />
                     ))}
                   </div>
                 )}
@@ -876,7 +1269,7 @@ export default function App() {
                 {coinData.length > 0 && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                     {coinData.map((d, i) => (
-                      <CoinCard key={d.ticker?.symbol || i} data={d} rank={i + 1} onAddToBot={addBotPair} botPairs={allBotPairs} t={t} />
+                      <CoinCard key={d.ticker?.symbol || i} data={d} rank={i + 1} onAddToTrendBot={addTrendBotPair} trendBotPairs={allTrendBotPairs} onAddToEvaBot={addEvaBotPair} evaBotPairs={allEvaBotPairs} onAddToHitrunBot={addHitrunBotPair} hitrunBotPairs={allHitrunBotPairs} t={t} />
                     ))}
                   </div>
                 )}
@@ -893,7 +1286,7 @@ export default function App() {
                   type="text"
                   value={tdKeyInput}
                   onChange={e => setTdKeyInput(e.target.value)}
-                  placeholder="Paste your API key..."
+                  placeholder={t.pasteApiKey}
                   className="w-full bg-[#0d0d0d] border border-[#222] focus:border-[#818cf8] rounded-xl px-4 py-2.5 text-sm text-white placeholder-[#444] outline-none transition-colors mb-3"
                 />
                 <button
@@ -907,8 +1300,8 @@ export default function App() {
                   <a href="https://twelvedata.com" target="_blank" rel="noopener noreferrer" className="text-[#818cf8] underline">{t.tdGetKey}</a>
                 </p>
                 <div className="bg-[#818cf811] rounded-xl p-3 mt-3 border border-[#818cf833] text-left">
-                  <p className="text-[#818cf8] text-xs font-semibold mb-0.5">⚡ Grow Subscription Required</p>
-                  <p className="text-[#666] text-xs">A <span className="text-[#818cf8]">Grow</span> subscription on Twelve Data is required to access the Forex/MT UI correctly.</p>
+                  <p className="text-[#818cf8] text-xs font-semibold mb-0.5">⚡ {t.growSubRequired}</p>
+                  <p className="text-[#666] text-xs"><span className="text-[#818cf8]">Grow</span> {t.growSubDescText}</p>
                 </div>
               </div>
             ) : mtSortMode === 'watchlist' ? (
@@ -970,7 +1363,7 @@ export default function App() {
                 {mtWatchlistData.length > 0 && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                     {mtWatchlistData.map((d) => (
-                      <CoinCard key={d.ticker?.symbol} data={d} rank={null} onAddToBot={addEvaPair} botPairs={evaPairs} t={t} mode="metatrader" />
+                      <CoinCard key={d.ticker?.symbol} data={d} rank={null} onAddToTrendBot={addMtSiaPair} trendBotPairs={mtSiaPairs} t={t} mode="metatrader" />
                     ))}
                   </div>
                 )}
@@ -991,23 +1384,23 @@ export default function App() {
                 {mtCoinData.length > 0 && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                     {mtCoinData.map((d, i) => (
-                      <CoinCard key={d.ticker?.symbol || i} data={d} rank={i + 1} onAddToBot={addEvaPair} botPairs={evaPairs} t={t} mode="metatrader" />
+                      <CoinCard key={d.ticker?.symbol || i} data={d} rank={i + 1} onAddToTrendBot={addMtSiaPair} trendBotPairs={mtSiaPairs} t={t} mode="metatrader" />
                     ))}
                   </div>
                 )}
 
                 {mtCoinData.length === 0 && !mtLoading && tdKeySet && (
                   <div className="bg-[#141414] border border-[#ff000033] rounded-2xl p-6 text-center max-w-md mx-auto">
-                    <p className="text-[#ff6666] font-bold text-sm mb-1">No data received</p>
+                    <p className="text-[#ff6666] font-bold text-sm mb-1">{t.noDataReceived}</p>
                     <p className="text-[#666] text-xs mb-4">
-                      {mtError ? mtError : 'The API key may be invalid or expired. Please re-enter it below.'}
+                      {mtError ? mtError : t.apiKeyInvalid}
                     </p>
                     <input
                       type="text"
                       value={tdKeyInput}
                       onChange={e => setTdKeyInput(e.target.value)}
                       onKeyDown={e => e.key === 'Enter' && handleSaveTdKey()}
-                      placeholder="Paste your Twelve Data API key..."
+                      placeholder={t.pasteTdApiKey}
                       className="w-full bg-[#0d0d0d] border border-[#222] focus:border-[#818cf8] rounded-xl px-4 py-2.5 text-sm text-white placeholder-[#444] outline-none transition-colors mb-3"
                     />
                     <div className="flex gap-2 justify-center">
@@ -1016,13 +1409,13 @@ export default function App() {
                         disabled={!tdKeyInput.trim()}
                         className="px-6 py-2 bg-[#818cf8] hover:bg-[#6366f1] disabled:opacity-40 text-white text-sm font-bold rounded-xl transition-colors"
                       >
-                        Save & Retry
+                        {t.saveRetry}
                       </button>
                       <button
                         onClick={fetchMT}
                         className="px-6 py-2 bg-[#141414] border border-[#333] hover:border-[#555] text-[#888] hover:text-white text-sm font-bold rounded-xl transition-colors"
                       >
-                        Retry
+                        {t.retry}
                       </button>
                     </div>
                   </div>
@@ -1032,7 +1425,7 @@ export default function App() {
           )}
         </div>
 
-        {mode === 'crypto' && <SearchPanel />}
+        {mode === 'crypto' && <SearchPanel t={t} />}
 
 
         <p className="text-center text-[#222] text-xs pb-2">
@@ -1043,8 +1436,7 @@ export default function App() {
         </p>
       </div>
 
-      <TradingBot botPairsByExchange={botPairsByExchange} onRemovePair={removeBotPair} onClearPairs={clearBotPairs} open={botOpen} onToggleOpen={setBotOpen} activeTab={botActiveTab} onTabChange={setBotActiveTab} t={t} />
-      <EvaBot evaPairs={evaPairs} onAddPair={addEvaPair} onRemovePair={removeEvaPair} onClearPairs={clearEvaPairs} open={evaOpen} onToggleOpen={setEvaOpen} t={t} />
+      <MtSiaBot mtSiaPairs={mtSiaPairs} onAddPair={addMtSiaPair} onRemovePair={removeMtSiaPair} onClearPairs={clearMtSiaPairs} open={mtSiaOpen} onToggleOpen={setMtSiaOpen} t={t} />
     </div>
   )
 }

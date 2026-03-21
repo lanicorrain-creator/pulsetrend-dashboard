@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
+import { T as Translations } from '../i18n'
 
 const fmtPrice = (n) =>
   n >= 1000 ? n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) :
   n >= 1    ? n.toFixed(4) : n.toFixed(6)
 
-export default function SignalLog({ signals }) {
+export default function SignalLog({ signals, t: tProp }) {
+  const t = tProp || Translations.en
   const [expanded, setExpanded] = useState(false)
   if (!signals || signals.length === 0) return null
 
@@ -19,7 +21,7 @@ export default function SignalLog({ signals }) {
       >
         <div className="flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-[#f59e0b] live-dot" />
-          <span className="text-[#555] text-[10px] uppercase tracking-wider font-bold">Signal Feed</span>
+          <span className="text-[#555] text-[10px] uppercase tracking-wider font-bold">{t.signalFeed}</span>
           <span className="text-[#333] text-[10px]">({signals.length})</span>
         </div>
         <ChevronDown size={12} className={`text-[#444] transition-transform ${expanded ? 'rotate-180' : ''}`} />
@@ -29,10 +31,10 @@ export default function SignalLog({ signals }) {
         {visible.map((s, i) => {
           const isLong = s.label.includes('LONG')
           const isShort = s.label.includes('SHORT')
-          const color = isLong ? '#05a70a' : isShort ? '#ff0000' : '#f59e0b'
+          const color = isLong ? '#05a70a' : isShort ? '#ff0000' : 'var(--amber)'
           const age = Date.now() - s.time * (s.time < 1e12 ? 1000 : 1)
           const ageMin = Math.floor(age / 60000)
-          const ageStr = ageMin < 60 ? `${ageMin}m ago` : `${Math.floor(ageMin / 60)}h ${ageMin % 60}m ago`
+          const ageStr = ageMin < 60 ? t.mAgo(ageMin) : t.hmAgo(Math.floor(ageMin / 60), ageMin % 60)
           const sym = (s.symbol || '').replace('USDT', '')
 
           return (
@@ -58,7 +60,7 @@ export default function SignalLog({ signals }) {
           onClick={() => setExpanded(true)}
           className="w-full py-2 text-[#444] hover:text-[#888] text-[10px] transition-colors"
         >
-          Show {signals.length - 5} more
+          {t.showMore(signals.length - 5)}
         </button>
       )}
     </div>

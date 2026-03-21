@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { Bot, Send, X, MessageCircle, Loader, LogIn } from 'lucide-react'
 import { getKlines, getTicker } from '../services/bybit'
 import { calcSignals, calcVwap, calcEma200, calcTrendDuration, calcPriceActionDuration } from '../services/signals'
+import { T as Translations } from '../i18n'
 
 const TF_BASE = '5'
 const TF_HTF  = '60'
@@ -23,7 +24,7 @@ async function fetchPairData(symbol) {
     const [ticker, k1m, k5m, k30m, k1h, k3h, k4h, k8h, k1d] = await Promise.all([
       getTicker(symbol),
       getKlines(symbol, '1', 1000),
-      getKlines(symbol, '5', 3000),
+      getKlines(symbol, '5', 8640),
       getKlines(symbol, '30', 200),
       getKlines(symbol, '60', 200),
       getKlines(symbol, '180', 200),
@@ -36,7 +37,7 @@ async function fetchPairData(symbol) {
       v240: calcVwap(k4h), v480: calcVwap(k8h), v1440: calcVwap(k1d),
     }
     const crossEmas = { ema200_1m: calcEma200(k1m), ema200_5m: calcEma200(k5m) }
-    const sig = calcSignals(k5m, TF_BASE, htfVwaps, crossEmas)
+    const sig = calcSignals(k5m, TF_BASE, htfVwaps, crossEmas, { k30m: k30m, k1h: k1h, k3h: k3h, k4h: k4h })
     const sig1h = calcSignals(k1h, TF_HTF, htfVwaps)
     if (sig) {
       sig.htfBullishStructure = sig1h?.bullishStructure ?? false
@@ -97,7 +98,8 @@ Scoring rules (out of 10):
 
 Keep every bullet to one short sentence. No extra commentary. No price targets.`
 
-export default function AiAssistant({ coinData }) {
+export default function AiAssistant({ coinData, t: tProp }) {
+  const t = tProp || Translations.en
   const [open, setOpen] = useState(false)
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
@@ -162,12 +164,12 @@ export default function AiAssistant({ coinData }) {
         dataContext = buildDataContext(existing.ticker, existing.signal)
       } else {
         // Fetch fresh data for the pair
-        setStreamText('Fetching live data for ' + symbol + '...\n')
+        setStreamText(t.fetchingLiveData(symbol))
         const result = await fetchPairData(symbol)
         if (result) {
           dataContext = buildDataContext(result.ticker, result.sig)
         } else {
-          dataContext = `Could not fetch data for ${symbol}. The pair may not exist on Bybit futures.`
+          dataContext = t.couldNotFetch(symbol)
         }
       }
     }
@@ -216,12 +218,12 @@ export default function AiAssistant({ coinData }) {
           },
         })
       } else {
-        fullText = 'AI Gateway not available. Please ensure the Nxcode SDK is loaded.'
+        fullText = t.aiGatewayUnavailable
         setMessages(prev => [...prev, { role: 'assistant', content: fullText }])
         setLoading(false)
       }
     } catch (e) {
-      fullText = 'Error connecting to AI: ' + (e.message || 'Unknown error')
+      fullText = t.aiError(e.message || 'Unknown error')
       setMessages(prev => [...prev, { role: 'assistant', content: fullText }])
       setStreamText('')
       setLoading(false)
@@ -255,8 +257,8 @@ export default function AiAssistant({ coinData }) {
             <Bot size={16} className="text-[#05a70a]" />
           </div>
           <div>
-            <p className="text-white font-semibold text-sm">PulseTrend AI</p>
-            <p className="text-[#444] text-[10px]">{user ? user.name || user.email : 'Sign in for access'}</p>
+            <p className="text-white font-semibold text-sm">{t.pulseTrendAi}</p>
+            <p className="text-[#444] text-[10px]">{user ? user.name || user.email : t.signInForAccess}</p>
           </div>
         </div>
         <button onClick={() => setOpen(false)} className="text-[#444] hover:text-white transition-colors">
@@ -271,16 +273,16 @@ export default function AiAssistant({ coinData }) {
             <div className="w-12 h-12 rounded-2xl bg-[#05a70a11] flex items-center justify-center mx-auto mb-3">
               <LogIn size={24} className="text-[#05a70a]" />
             </div>
-            <p className="text-[#888] text-sm font-medium mb-1">Sign in to use AI</p>
+            <p className="text-[#888] text-sm font-medium mb-1">{t.signInToUseAi}</p>
             <p className="text-[#444] text-xs leading-relaxed mb-4">
-              Sign in with your account to get<br />unlimited AI trading analysis.
+              {t.signInDesc}
             </p>
             <button
               onClick={handleLogin}
               disabled={authLoading}
               className="px-4 py-2 bg-[#05a70a] hover:bg-[#04960a] text-white text-sm font-medium rounded-xl transition-colors disabled:opacity-50"
             >
-              {authLoading ? 'Signing in...' : 'Sign In'}
+              {authLoading ? t.signingIn : t.signIn}
             </button>
           </div>
         )}
@@ -290,11 +292,11 @@ export default function AiAssistant({ coinData }) {
             <div className="w-12 h-12 rounded-2xl bg-[#05a70a11] flex items-center justify-center mx-auto mb-3">
               <Bot size={24} className="text-[#05a70a]" />
             </div>
-            <p className="text-[#888] text-sm font-medium mb-1">Ask me anything</p>
+            <p className="text-[#888] text-sm font-medium mb-1">{t.askMeAnything}</p>
             <p className="text-[#444] text-xs leading-relaxed">
-              Try: "Should I long BTC now?"<br />
-              "Is SOL a good short?"<br />
-              "What's the safest play on ETH?"
+              {t.aiTryLong}<br />
+              {t.aiTryShort}<br />
+              {t.aiTrySafest}
             </p>
           </div>
         )}
@@ -325,7 +327,7 @@ export default function AiAssistant({ coinData }) {
           <div className="flex justify-start">
             <div className="rounded-xl rounded-bl-sm px-3 py-2 bg-[#0d0d0d] border border-[#1a1a1a] flex items-center gap-2">
               <Loader size={12} className="text-[#05a70a] spin" />
-              <span className="text-[#444] text-xs">Analyzing...</span>
+              <span className="text-[#444] text-xs">{t.analyzing}</span>
             </div>
           </div>
         )}
@@ -340,7 +342,7 @@ export default function AiAssistant({ coinData }) {
             value={input}
             onChange={e => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={user ? "Ask about any pair..." : "Sign in to use AI..."}
+            placeholder={user ? t.askAboutPair : t.signInToUse}
             className="flex-1 bg-transparent text-white text-sm outline-none placeholder-[#444]"
             disabled={loading || !user}
           />
@@ -353,13 +355,13 @@ export default function AiAssistant({ coinData }) {
           </button>
         </div>
         <p className="text-[#333] text-[9px] text-center mt-1.5">
-          Not financial advice. DYOR.
+          {t.notFinancialAdvice}
           {user && (
             <span
               className="ml-1 text-[#444] hover:text-[#888] cursor-pointer transition-colors"
               onClick={() => window.Nxcode?.auth?.logout()}
             >
-              Sign out
+              {t.signOut}
             </span>
           )}
         </p>
