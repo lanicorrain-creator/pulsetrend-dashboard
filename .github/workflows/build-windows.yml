@@ -21,8 +21,10 @@ jobs:
 
       - name: Build Windows exe
         run: npm run electron:build:win
+        timeout-minutes: 20
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SKIP_OBFUSCATION: true
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
