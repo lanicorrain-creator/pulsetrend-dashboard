@@ -31,10 +31,28 @@ function getAuthKeys() {
   return { apiKey, apiSecret }
 }
 
+// Fetch Bybit server time and return it as a string timestamp.
+// Falls back to Date.now() if the request fails.
+let _serverTimeOffset = null  // ms offset: bybitTime - localTime
+
+async function getBybitTimestamp() {
+  if (_serverTimeOffset === null) {
+    try {
+      const res = await fetch('https://api.bybit.com/v5/market/time')
+      const data = await res.json()
+      const bybitMs = parseInt(data.result?.timeNano ? data.result.timeNano / 1e6 : data.result?.timeSecond * 1000)
+      _serverTimeOffset = bybitMs - Date.now()
+    } catch {
+      _serverTimeOffset = 0
+    }
+  }
+  return (Date.now() + _serverTimeOffset).toString()
+}
+
 async function authPost(path, body = {}) {
   const { apiKey, apiSecret } = getAuthKeys()
-  const timestamp = Date.now().toString()
-  const recvWindow = '5000'
+  const timestamp = await getBybitTimestamp()
+  const recvWindow = '20000'
   const bodyStr = JSON.stringify(body)
   const preSign = timestamp + apiKey + recvWindow + bodyStr
   const signature = await hmacSign(preSign, apiSecret)
@@ -57,8 +75,8 @@ async function authPost(path, body = {}) {
 
 async function authGet(path, params = {}) {
   const { apiKey, apiSecret } = getAuthKeys()
-  const timestamp = Date.now().toString()
-  const recvWindow = '5000'
+  const timestamp = await getBybitTimestamp()
+  const recvWindow = '20000'
   const qs = Object.entries(params).map(([k, v]) => `${k}=${v}`).join('&')
   const preSign = timestamp + apiKey + recvWindow + qs
   const signature = await hmacSign(preSign, apiSecret)
