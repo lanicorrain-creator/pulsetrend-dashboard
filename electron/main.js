@@ -28,6 +28,7 @@ if (process.platform === 'linux') {
 }
 
 let mainWindow
+let userQuit = false  // set to true when user explicitly quits
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -77,6 +78,9 @@ function createWindow() {
     }
   }, 15 * 60 * 1000)
 
+  // Clicking the X button = user wants to quit
+  mainWindow.on('close', () => { userQuit = true })
+
   mainWindow.on('closed', () => {
     clearInterval(gcInterval)
     mainWindow = null
@@ -110,7 +114,11 @@ function createMenu() {
     {
       label: 'PulseTrend',
       submenu: [
-        { role: 'quit' },
+        {
+          label: 'Quit',
+          accelerator: process.platform === 'darwin' ? 'Cmd+Q' : 'Ctrl+Q',
+          click: () => { userQuit = true; app.quit() },
+        },
       ],
     },
     {
@@ -190,9 +198,11 @@ app.whenReady().then(() => {
 })
 
 app.on('window-all-closed', () => {
-  // On macOS and Windows: don't quit when all windows close — recreate the window.
-  // This means if the app crashes or is OOM-killed overnight, it auto-recovers
-  // and reopens with all bots resuming from their saved state files.
+  // If user explicitly quit (menu / Ctrl+Q), exit normally.
+  if (userQuit) { app.quit(); return }
+
+  // On macOS and Windows: auto-recover if the window closed unexpectedly
+  // (crash, OOM, GPU kill). Bots resume from their saved state files.
   if (process.platform === 'darwin' || process.platform === 'win32') {
     setTimeout(() => {
       if (BrowserWindow.getAllWindows().length === 0) {
