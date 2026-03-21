@@ -15,7 +15,7 @@
     "preview": "vite preview",
     "electron:dev": "concurrently \"npm run dev\" \"wait-on http://localhost:5173 && electron .\"",
     "electron:build:mac": "npm run build:electron && electron-builder --mac",
-    "electron:build:win": "npm run build:electron && electron-builder --win",
+    "electron:build:win": "npm run build:electron && electron-builder --win --config.npmRebuild=false",
     "electron:build:linux": "npm run build:electron && electron-builder --linux"
   },
   "build": {
@@ -31,32 +31,48 @@
       "package.json"
     ],
     "mac": {
-      "category": "public.app-category.finance",
-      "icon": "public/icon.icns",
       "target": [
-        { "target": "dmg", "arch": ["x64", "arm64"] },
-        { "target": "zip", "arch": ["x64", "arm64"] }
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64"
+          ]
+        }
       ],
-      "darkModeSupport": true
+      "artifactName": "PulseTrend-${version}-mac-${arch}.${ext}",
+      "category": "public.app-category.finance"
     },
     "win": {
-      "icon": "public/icon.ico",
       "target": [
-        { "target": "nsis", "arch": ["x64"] }
-      ]
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "PulseTrend-Setup-${version}.exe"
+    },
+    "portable": {
+      "artifactName": "PulseTrend-${version}-portable.exe"
     },
     "linux": {
-      "icon": "public/icon.png",
-      "target": ["AppImage", "deb"]
-    },
-    "dmg": {
-      "title": "Install PulseTrend",
-      "backgroundColor": "#0a0a0a",
-      "window": { "width": 540, "height": 380 }
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "PulseTrend-${version}-linux.${ext}",
+      "category": "Finance"
     }
   },
   "dependencies": {
@@ -80,6 +96,7 @@
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.4.24",
     "globals": "^16.5.0",
+    "javascript-obfuscator": "^5.3.0",
     "postcss": "^8.5.6",
     "tailwindcss": "^3.4.19",
     "vite": "^7.3.1",
