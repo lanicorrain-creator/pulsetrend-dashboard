@@ -8,6 +8,7 @@ on:
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 30
 
     steps:
       - uses: actions/checkout@v4
@@ -15,16 +16,31 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
+
+      - name: Cache electron binaries
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~\AppData\Local\electron\Cache
+            ~\AppData\Local\electron-builder\Cache
+          key: electron-cache-${{ runner.os }}-${{ hashFiles('package.json') }}
+          restore-keys: |
+            electron-cache-${{ runner.os }}-
 
       - name: Install dependencies
         run: npm install
 
-      - name: Build Windows exe
-        run: npm run electron:build:win
-        timeout-minutes: 20
+      - name: Vite build
+        run: npx vite build
+        env:
+          ELECTRON: true
+          SKIP_OBFUSCATION: true
+
+      - name: Package Windows exe
+        run: npx electron-builder --win --config.npmRebuild=false
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SKIP_OBFUSCATION: true
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
