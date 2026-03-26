@@ -1187,6 +1187,9 @@ export function calcSignalStats(recentSignals, { slPct = null, tpPct = null, lev
 export function calcKiteVwapTrades(klines5m, klines30m, klines1h, klines3h, klines4h, { slPct = null, tpPct = null, leverage = 1 } = {}) {
   if (!klines1h || klines1h.length < 20) return []
 
+  const TAKER_FEE = 0.055 / 100  // Bybit taker fee per side
+  const feePct = TAKER_FEE * 2 * leverage * 100  // total fee cost as % of position
+
   const VWAP1 = 10
   const VWAP2 = 11
 
@@ -1286,9 +1289,9 @@ export function calcKiteVwapTrades(klines5m, klines30m, klines1h, klines3h, klin
           : openTrade.entry * (1 + slRaw / 100)
         const slHit = openTrade.type === 'LONG' ? bar.low <= slPrice : bar.high >= slPrice
         if (slHit) {
-          const pctChange = openTrade.type === 'LONG'
+          const pctChange = (openTrade.type === 'LONG'
             ? ((slPrice - openTrade.entry) / openTrade.entry) * 100
-            : ((openTrade.entry - slPrice) / openTrade.entry) * 100
+            : ((openTrade.entry - slPrice) / openTrade.entry) * 100) - feePct
           trades.push({ ...openTrade, exit: slPrice, exitTime: time, pctChange, result: 'loss', slHit: true, exitReason: 'sl', durationMs: (time - openTrade.time) * (time < 1e12 ? 1000 : 1), maxAdverse, maxFavorable })
           openTrade = null; maxAdverse = 0; maxFavorable = 0; pendingEntry = null
           continue
@@ -1302,9 +1305,9 @@ export function calcKiteVwapTrades(klines5m, klines30m, klines1h, klines3h, klin
           : openTrade.entry * (1 - tpRaw / 100)
         const tpHit = openTrade.type === 'LONG' ? bar.high >= tpPrice : bar.low <= tpPrice
         if (tpHit) {
-          const pctChange = openTrade.type === 'LONG'
+          const pctChange = (openTrade.type === 'LONG'
             ? ((tpPrice - openTrade.entry) / openTrade.entry) * 100
-            : ((openTrade.entry - tpPrice) / openTrade.entry) * 100
+            : ((openTrade.entry - tpPrice) / openTrade.entry) * 100) - feePct
           trades.push({ ...openTrade, exit: tpPrice, exitTime: time, pctChange, result: 'win', tpHit: true, exitReason: 'tp', durationMs: (time - openTrade.time) * (time < 1e12 ? 1000 : 1), maxAdverse, maxFavorable })
           openTrade = null; maxAdverse = 0; maxFavorable = 0; pendingEntry = null
           continue
@@ -1314,13 +1317,13 @@ export function calcKiteVwapTrades(klines5m, klines30m, klines1h, klines3h, klin
       // Close + reverse on opposite flip
       if (openTrade.type === 'LONG' && shortCond) {
         const exitPrice = open * (1 - SLIPPAGE)
-        const pctChange = ((exitPrice - openTrade.entry) / openTrade.entry) * 100
+        const pctChange = ((exitPrice - openTrade.entry) / openTrade.entry) * 100 - feePct
         trades.push({ ...openTrade, exit: exitPrice, exitTime: time, pctChange, result: pctChange > 0 ? 'win' : 'loss', durationMs: (time - openTrade.time) * (time < 1e12 ? 1000 : 1), maxAdverse, maxFavorable })
         openTrade = null; maxAdverse = 0; maxFavorable = 0
         pendingEntry = { type: 'SHORT', time }
       } else if (openTrade.type === 'SHORT' && longCond) {
         const exitPrice = open * (1 + SLIPPAGE)
-        const pctChange = ((openTrade.entry - exitPrice) / openTrade.entry) * 100
+        const pctChange = ((openTrade.entry - exitPrice) / openTrade.entry) * 100 - feePct
         trades.push({ ...openTrade, exit: exitPrice, exitTime: time, pctChange, result: pctChange > 0 ? 'win' : 'loss', durationMs: (time - openTrade.time) * (time < 1e12 ? 1000 : 1), maxAdverse, maxFavorable })
         openTrade = null; maxAdverse = 0; maxFavorable = 0
         pendingEntry = { type: 'LONG', time }
@@ -1590,6 +1593,9 @@ export function calcEvaKiteTrades(klines5m, klines30m, klines1h, klines3h, kline
 export function calcEvaTrades(candles, htfCandles, { slPct = null, tpPct = null, leverage = 1, maxLen = 5 } = {}) {
   if (!candles || candles.length < 60) return []
 
+  const TAKER_FEE = 0.055 / 100  // Bybit taker fee per side
+  const feePct = TAKER_FEE * 2 * leverage * 100  // total fee cost as % of position
+
   const bars   = candles.slice(0, -1)
   const n      = bars.length
   const closes = bars.map(c => c.close)
@@ -1754,9 +1760,9 @@ export function calcEvaTrades(candles, htfCandles, { slPct = null, tpPct = null,
       const closeTrade = (exitPrice, reason) => {
         const fillExit = openTrade.type === 'LONG'
           ? exitPrice * (1 - SLIPPAGE) : exitPrice * (1 + SLIPPAGE)
-        const pct = openTrade.type === 'LONG'
+        const pct = (openTrade.type === 'LONG'
           ? ((fillExit - openTrade.entry) / openTrade.entry) * 100
-          : ((openTrade.entry - fillExit) / openTrade.entry) * 100
+          : ((openTrade.entry - fillExit) / openTrade.entry) * 100) - feePct
         trades.push({ ...openTrade, exit: fillExit, exitTime: time, pctChange: pct,
           result: pct > 0 ? 'win' : 'loss', exitReason: reason,
           slHit: reason === 'sl', tpHit: reason === 'tp1' || reason === 'tp2',
@@ -1845,7 +1851,7 @@ export function calcEvaTrades(candles, htfCandles, { slPct = null, tpPct = null,
   return trades.reverse()  // newest first
 }
 
-export function calcKiteTrend(klines30m, klines1h, klines3h, klines4h) {
+export function calcKiteTrend(klines1h, klines3h, klines4h) {
   const VWAP1 = 10, VWAP2 = 11
 
   const computeVwap = (kl) => {
@@ -1854,30 +1860,27 @@ export function calcKiteTrend(klines30m, klines1h, klines3h, klines4h) {
     return blueWavesKite(closes, VWAP1, VWAP2).vwap
   }
 
-  const vwap30Arr  = computeVwap(klines30m)
   const vwap60Arr  = computeVwap(klines1h)
   const vwap180Arr = computeVwap(klines3h)
   const vwap240Arr = computeVwap(klines4h)
 
-  if (!vwap30Arr || !vwap60Arr) return { bullish: false, bearish: false, color: null }
+  if (!vwap60Arr) return { bullish: false, bearish: false, color: null }
 
-  // Align all HTF VWAPs to 30m bars as common reference — same as bot.js
-  const target  = klines30m
-  const v30arr  = vwap30Arr
-  const v60arr  = alignToHTF(klines1h,  vwap60Arr,  target)
+  // Base is 1h — align 3h and 4h VWAPs to 1h bars (matches calcKiteVwapTrades exactly)
+  const target  = klines1h
+  const v60arr  = vwap60Arr
   const v180arr = klines3h ? alignToHTF(klines3h, vwap180Arr, target) : target.map(() => null)
   const v240arr = klines4h ? alignToHTF(klines4h, vwap240Arr, target) : target.map(() => null)
 
   const last = target.length - 1
-  const v30  = v30arr[last]  ?? null
   const v60  = v60arr[last]  ?? null
   const v180 = v180arr[last] ?? null
   const v240 = v240arr[last] ?? null
 
-  if (v30 == null || v60 == null) return { bullish: false, bearish: false, color: null }
+  if (v60 == null) return { bullish: false, bearish: false, color: null }
 
-  const bull = v30 > 0 && v60 > 0 && (v180 != null ? v180 > 0 : true) && (v240 != null ? v240 > 0 : true)
-  const bear = v30 < 0 && v60 < 0 && (v180 != null ? v180 < 0 : true) && (v240 != null ? v240 < 0 : true)
+  const bull = v60 > 0 && (v180 != null ? v180 > 0 : true) && (v240 != null ? v240 > 0 : true)
+  const bear = v60 < 0 && (v180 != null ? v180 < 0 : true) && (v240 != null ? v240 < 0 : true)
 
   return { bullish: bull, bearish: bear, color: bull ? true : bear ? false : null }
 }
@@ -2467,6 +2470,9 @@ export function calcKiteGooseTrades(baseCandles, klines1h, klines3h, klines4h, k
   leverage = 1,
 } = {}) {
   if (!baseCandles || baseCandles.length < 20) return []
+
+  const TAKER_FEE = 0.055 / 100  // Bybit taker fee per side
+  const feePct = TAKER_FEE * 2 * leverage * 100  // total fee cost as % of position
   if (!klines1h    || klines1h.length < 15)   return []
 
   const SLIPPAGE = 0.00055
@@ -2613,9 +2619,9 @@ export function calcKiteGooseTrades(baseCandles, klines1h, klines3h, klines4h, k
     if (!openTrade) return
     const fillExit = openTrade.type === 'LONG'
       ? exitPrice * (1 - SLIPPAGE) : exitPrice * (1 + SLIPPAGE)
-    const pct = openTrade.type === 'LONG'
+    const pct = (openTrade.type === 'LONG'
       ? ((fillExit - openTrade.entry) / openTrade.entry) * 100
-      : ((openTrade.entry - fillExit) / openTrade.entry) * 100
+      : ((openTrade.entry - fillExit) / openTrade.entry) * 100) - feePct
     trades.push({ ...openTrade, exit: fillExit, exitTime: time, pctChange: pct,
       result: pct > 0 ? 'win' : 'loss', exitReason: reason,
       slHit: reason === 'sl', tpHit: reason === 'tp',
@@ -2744,9 +2750,10 @@ export function calcKiteGooseTrades(baseCandles, klines1h, klines3h, klines4h, k
 // @param {Array} klines1h  - 1h candles (oldest→newest)
 // @param {Array} klines3h  - 3h candles
 // @param {Array} klines4h  - 4h candles
-// @returns {{ score, rating, vwapDir, rvol, adx }}
+// @param {Array} klines15m - 15m candles (for chop duration count)
+// @returns {{ score, rating, vwapDir, rvol, adx, chopDurationBars }}
 // ─────────────────────────────────────────────────────────────────────────────
-export function calcNovaConditions(klines1h, klines3h, klines4h) {
+export function calcNovaConditions(klines1h, klines3h, klines4h, klines15m) {
   const MIN_LEN = 20
 
   if (!klines1h || klines1h.length < MIN_LEN) {
@@ -2836,6 +2843,46 @@ export function calcNovaConditions(klines1h, klines3h, klines4h) {
     adxScore = Math.round(((adx - 10) / 5) * 25)
   }
 
+  // ── Chop Duration — count consecutive low-ADX bars on 15m ───────────────
+  // A bar is "chop" when ADX14 on 15m < 20. Count backwards from the most
+  // recent closed bar until we hit a trending bar (ADX >= 20).
+  let chopDurationBars = 0
+  if (klines15m && klines15m.length >= 30) {
+    const h15 = klines15m.map(c => c.high)
+    const l15 = klines15m.map(c => c.low)
+    const tr15 = klines15m.map((c, i) => {
+      if (i === 0) return c.high - c.low
+      return Math.max(c.high - c.low, Math.abs(c.high - klines15m[i-1].close), Math.abs(c.low - klines15m[i-1].close))
+    })
+    const pdm15 = klines15m.map((_, i) => {
+      if (i === 0) return 0
+      const up = h15[i] - h15[i-1], dn = l15[i-1] - l15[i]
+      return up > dn && up > 0 ? up : 0
+    })
+    const mdm15 = klines15m.map((_, i) => {
+      if (i === 0) return 0
+      const up = h15[i] - h15[i-1], dn = l15[i-1] - l15[i]
+      return dn > up && dn > 0 ? dn : 0
+    })
+    const atr15  = calcRMA(tr15,  14)
+    const pdi15  = calcRMA(pdm15, 14).map((v, i) => atr15[i] > 0 ? (v / atr15[i]) * 100 : null)
+    const mdi15  = calcRMA(mdm15, 14).map((v, i) => atr15[i] > 0 ? (v / atr15[i]) * 100 : null)
+    const dx15   = pdi15.map((p, i) => {
+      const m = mdi15[i]
+      if (p == null || m == null) return null
+      const s = p + m
+      return s > 0 ? (Math.abs(p - m) / s) * 100 : 0
+    })
+    const adx15arr = calcRMA(dx15, 14)
+    // Walk backwards from second-to-last bar (confirmed)
+    for (let i = adx15arr.length - 2; i >= 0; i--) {
+      const a = adx15arr[i]
+      if (a == null) break
+      if (a < 20) chopDurationBars++
+      else break
+    }
+  }
+
   // ── Final score & rating ──────────────────────────────────────────────────
   const score  = rvolScore + adxScore
   const rating = score >= 65 ? 'recommended' : score >= 35 ? 'neutral' : 'not_recommended'
@@ -2845,5 +2892,6 @@ export function calcNovaConditions(klines1h, klines3h, klines4h) {
     rating,
     rvol: Math.round(rvol * 100) / 100,
     adx:  Math.round(adx * 10) / 10,
+    chopDurationBars,
   }
 }
