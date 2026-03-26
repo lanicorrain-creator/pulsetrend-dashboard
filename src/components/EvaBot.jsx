@@ -16,7 +16,14 @@ const EXCHANGE_RECOMMENDED = { bybit: true, okx: false, binance: false, mexc: fa
 const EXCHANGE_MAX_PAIRS = { bybit: BYBIT_MAX_PAIRS, okx: DEFAULT_MAX_PAIRS, binance: DEFAULT_MAX_PAIRS, mexc: DEFAULT_MAX_PAIRS }
 
 const LEVERAGE = 5
-const POLL_INTERVAL = 2 * 60 * 1000 // 2 minutes
+const BAR_CLOSE_BUFFER = 30 * 1000 // 30s after bar close
+function msUntilNextBarClose(tfMinutes) {
+  const barMs = tfMinutes * 60 * 1000
+  const barAge = Date.now() % barMs
+  return barMs - barAge + BAR_CLOSE_BUFFER
+}
+// Bar counts per TF — must match VPS bot exactly so signal logic sees identical data
+const TF_BARS = { '1': 2880, '3': 17280, '5': 17280, '15': 5760, '30': 2880, '60': 1440, '120': 720, '240': 360 }
 
 const INITIAL_EXC_STATE = {
   running: false,
@@ -141,7 +148,7 @@ export default function EvaBot({ evaBotPairsByExchange, onRemovePair, onClearPai
       const payload = {
         bybit_key:    bybitKey,
         bybit_secret: bybitSecret,
-        pairs: pairs.map(p => ({ symbol: p.symbol, leverage: p.leverage, amount: p.amount, sl_pct: p.sl_pct ?? null, tp_pct: p.tp_pct ?? null })),
+        pairs: pairs.map(p => ({ symbol: p.symbol, tf: p.tf ?? '15', leverage: p.leverage, amount: p.amount, sl_pct: p.sl_pct ?? null, tp_pct: p.tp_pct ?? null, max_len: p.max_len ?? 5 })),
         notif_enabled:   notifEnabled,
         notif_type:      notifType,
         tg_token:        tgBotToken,
@@ -392,6 +399,15 @@ export default function EvaBot({ evaBotPairsByExchange, onRemovePair, onClearPai
   }
 
   const sleep = (ms) => new Promise(r => setTimeout(r, ms))
+  const isRateLimit = (e) => /rate limit|too many|10006|10018|50011|1003|429/i.test(e?.message || '')
+  const fetchWithRetry = async (fn, maxRetries = 5) => {
+    for (let i = 1; i <= maxRetries; i++) {
+      try { return await fn() } catch (e) {
+        if (isRateLimit(e) && i < maxRetries) { await sleep(2000); continue }
+        throw e
+      }
+    }
+  }
 
   // ── Core trend bot cycle ────────────────────────────────────────────────────
   const makeRunBotCycle = useCallback((ex) => {
@@ -416,10 +432,28 @@ export default function EvaBot({ evaBotPairsByExchange, onRemovePair, onClearPai
             // Exchange has a position we don't know about — adopt it
             updatePairState(ex, pk, s => ({ ...s, position: liveSide, entry: liveEntry, totalQty: liveQty, seeded: true }))
             addLog(ex, `${pair.symbol} Adopted existing ${liveSide} @ $${liveEntry?.toFixed(4)} from exchange`, 'info')
+            // Apply SL/TP to the adopted position if configured
+            const adoptSlPct = pair.sl_pct ?? null
+            const adoptTpPct = pair.tp_pct ?? null
+            if (liveEntry && (adoptSlPct || adoptTpPct) && API.setTradingStop) {
+              try {
+                const lev = pair.leverage ?? 1
+                const tickDec = 4
+                let slPrice = '', tpPrice = ''
+                if (adoptSlPct > 0) slPrice = liveSide === 'LONG' ? (liveEntry * (1 - adoptSlPct / 100 / lev)).toFixed(tickDec) : (liveEntry * (1 + adoptSlPct / 100 / lev)).toFixed(tickDec)
+                if (adoptTpPct > 0) tpPrice = liveSide === 'LONG' ? (liveEntry * (1 + adoptTpPct / 100 / lev)).toFixed(tickDec) : (liveEntry * (1 - adoptTpPct / 100 / lev)).toFixed(tickDec)
+                await API.setTradingStop(pair.symbol, { slPrice, tpPrice })
+                const slTpStr = [slPrice && `SL $${slPrice}`, tpPrice && `TP $${tpPrice}`].filter(Boolean).join(' / ')
+                addLog(ex, `${pair.symbol} SL/TP applied to adopted position: ${slTpStr}`, 'info')
+              } catch (e2) {
+                addLog(ex, `${pair.symbol} SL/TP set on adoption failed: ${e2.message}`, 'error')
+              }
+            }
           } else if (ps.position && !liveSide) {
             // We think there's a position but exchange says no — clear ghost
-            updatePairState(ex, pk, s => ({ ...s, position: null, entry: null, totalQty: null }))
-            addLog(ex, `${pair.symbol} Cleared ghost ${ps.position} — not open on exchange`, 'info')
+            // Re-seed so we wait for a NEW signal instead of immediately re-entering
+            updatePairState(ex, pk, s => ({ ...s, position: null, entry: null, totalQty: null, seenOnce: false }))
+            addLog(ex, `${pair.symbol} Cleared ghost ${ps.position} — waiting for next NEW signal`, 'info')
           }
         }
       } catch (e) {
@@ -429,16 +463,15 @@ export default function EvaBot({ evaBotPairsByExchange, onRemovePair, onClearPai
       for (const pair of pairs) {
         const pairKey = `${pair.symbol}_${pair.tf}`
         try {
-          // Fetch klines for the pair's selected TF — 500 bars for sweep lookback
+          // Fetch klines — TF-specific bar count matches CoinCard + VPS bot exactly
           const pairTf = pair.tf || '15'
-          const klines = await API.getKlines(pair.symbol, pairTf, 500); await sleep(300)
+          const klines = await fetchWithRetry(() => API.getKlines(pair.symbol, pairTf, TF_BARS[pairTf] ?? 5760)); await sleep(300)
 
           // Run the SAME backtest engine that the card uses — guarantees signal parity
           const pairLeverage = pair.leverage ?? LEVERAGE
           const pairSlPct = pair.sl_pct ?? null
           const pairTpPct = pair.tp_pct ?? null
-          const pairMaxLen = pair.max_len ?? 5
-          const trades = calcEvaTrades(klines, null, { slPct: pairSlPct, tpPct: pairTpPct, leverage: pairLeverage, maxLen: pairMaxLen })
+          const trades = calcEvaTrades(klines, null, { slPct: pairSlPct, tpPct: pairTpPct, leverage: pairLeverage, maxLen: 5 })
           // trades[0] is newest. If result === 'open', strategy is currently in a position.
           const openTrade = trades.length > 0 && trades[0].result === 'open' ? trades[0] : null
           const strategyPos = openTrade ? openTrade.type : null  // 'LONG' | 'SHORT' | null
@@ -452,25 +485,23 @@ export default function EvaBot({ evaBotPairsByExchange, onRemovePair, onClearPai
           // Update price always
           updatePairState(ex, pairKey, ps => ({ ...ps, price, seeded: true }))
 
-          // ── Seed on first scan: if signal is old (> 15min), wait for a NEW one ──
+          // ── Seed on first scan: always skip and wait for a NEW signal ──
           if (!prevState.seenOnce) {
-            const signalOpenTime = openTrade ? (openTrade.time < 1e12 ? openTrade.time * 1000 : openTrade.time) : null
-            const isOldSignal = strategyPos && signalOpenTime && (Date.now() - signalOpenTime) > 15 * 60 * 1000
-            updatePairState(ex, pairKey, ps => ({ ...ps, seenOnce: true, seededStrategyPos: isOldSignal ? strategyPos : null }))
-            if (isOldSignal) {
-              const ageH = ((Date.now() - signalOpenTime) / 3600000).toFixed(1)
-              addLog(ex, `${pair.symbol} seeded — signal ${strategyPos} is ${ageH}h old | waiting for NEW signal`, 'info')
-              continue
+            updatePairState(ex, pairKey, ps => ({ ...ps, price, seenOnce: true, seededStrategyPos: strategyPos }))
+            if (strategyPos) {
+              addLog(ex, `${pair.symbol} seeded — strategy already in ${strategyPos} | waiting for next NEW signal`, 'info')
             }
+            continue
           }
 
           // ── Still waiting for seed to clear ──
           const seededPos = prevState.seededStrategyPos ?? null
-          if (seededPos !== null) {
-            if (strategyPos === seededPos && !currentPos) {
-              addLog(ex, `${pair.symbol} $${price.toFixed(4)} — waiting for new signal (seeded: ${seededPos})`, 'info')
-              continue
-            }
+          if (seededPos !== null && strategyPos === seededPos && !currentPos) {
+            updatePairState(ex, pairKey, ps => ({ ...ps, price }))
+            addLog(ex, `${pair.symbol} $${price.toFixed(4)} — waiting for new signal (seeded: ${seededPos})`, 'info')
+            continue
+          }
+          if (prevState.seededStrategyPos !== null && strategyPos !== seededPos) {
             updatePairState(ex, pairKey, ps => ({ ...ps, seededStrategyPos: null }))
           }
 
@@ -643,14 +674,13 @@ export default function EvaBot({ evaBotPairsByExchange, onRemovePair, onClearPai
       const pairKey = pair.symbol
       try {
         const pairTf = pair.tf || '15'
-        const klines = await API.getKlines(pairKey, pairTf, 500)
+        const klines = await fetchWithRetry(() => API.getKlines(pairKey, pairTf, TF_BARS[pairTf] ?? 5760))
 
         // Run the SAME backtest engine — guarantees signal parity with card
         const pairLev = pair.leverage ?? LEVERAGE
         const demoSlPct = pair.sl_pct ?? null
         const demoTpPct = pair.tp_pct ?? null
-        const demoMaxLen = pair.max_len ?? 5
-        const trades = calcEvaTrades(klines, null, { slPct: demoSlPct, tpPct: demoTpPct, leverage: pairLev, maxLen: demoMaxLen })
+        const trades = calcEvaTrades(klines, null, { slPct: demoSlPct, tpPct: demoTpPct, leverage: pairLev, maxLen: 5 })
         const openTrade = trades.length > 0 && trades[0].result === 'open' ? trades[0] : null
         const strategyPos = openTrade ? openTrade.type : null
 
@@ -665,6 +695,32 @@ export default function EvaBot({ evaBotPairsByExchange, onRemovePair, onClearPai
         const amount = isNaN(rawAmt) || rawAmt <= 0 ? autoAmt : rawAmt
 
         const base = { ...prevPs, price, seeded: true }
+
+        // ── Seeding: on first scan, record the active signal and always skip ──
+        const signalEntryTime = openTrade ? openTrade.time : null
+        if (!prevPs.seenOnce) {
+          paperStateRef.current[pairKey] = { ...base, seenOnce: true, seededSignalTime: signalEntryTime }
+          setPaperState(prev => ({ ...prev, [pairKey]: paperStateRef.current[pairKey] }))
+          if (strategyPos) {
+            addPaperLog(`${pairKey.replace('USDT','')} seeded — strategy already in ${strategyPos} | waiting for NEW signal`, 'info')
+          } else {
+            addPaperLog(`${pairKey.replace('USDT','')} seeded — flat | waiting for signal`, 'info')
+          }
+          await sleep(600); continue
+        }
+        // Still waiting for a new signal
+        const seededTime = prevPs.seededSignalTime ?? null
+        if (!currentPos && strategyPos && seededTime !== null && signalEntryTime === seededTime) {
+          paperStateRef.current[pairKey] = { ...base, seenOnce: true, seededSignalTime: seededTime }
+          setPaperState(prev => ({ ...prev, [pairKey]: paperStateRef.current[pairKey] }))
+          addPaperLog(`${pairKey.replace('USDT','')} $${price.toFixed(4)} — waiting for NEW signal (seeded: ${strategyPos})`, 'info')
+          await sleep(600); continue
+        }
+        // Clear seed once signal entry time changes
+        if (seededTime !== null && signalEntryTime !== seededTime) {
+          paperStateRef.current[pairKey] = { ...prevPs, seededSignalTime: null }
+          setPaperState(prev => ({ ...prev, [pairKey]: paperStateRef.current[pairKey] }))
+        }
 
         // ── Strategy says flat but we have a paper position → close it
         if (currentPos && !strategyPos) {
@@ -711,32 +767,6 @@ export default function EvaBot({ evaBotPairsByExchange, onRemovePair, onClearPai
           continue
         }
 
-        // ── Seeding: on first scan, check signal age — skip old signals
-        if (!prevPs.seenOnce) {
-          const signalOpenTime = openTrade ? (openTrade.time < 1e12 ? openTrade.time * 1000 : openTrade.time) : null
-          const isOldSignal = strategyPos && signalOpenTime && (Date.now() - signalOpenTime) > 15 * 60 * 1000
-          paperStateRef.current[pairKey] = { ...base, seenOnce: true, seededStrategyPos: isOldSignal ? strategyPos : null }
-          setPaperState(prev => ({ ...prev, [pairKey]: paperStateRef.current[pairKey] }))
-          if (isOldSignal) {
-            const ageH = ((Date.now() - signalOpenTime) / 3600000).toFixed(1)
-            addPaperLog(`${pairKey.replace('USDT','')} seeded — signal ${strategyPos} is ${ageH}h old | waiting for NEW signal`, 'info')
-            await sleep(600)
-            continue
-          }
-        }
-        const seededPos = prevPs.seededStrategyPos ?? null
-        if (seededPos !== null) {
-          if (strategyPos === seededPos && !currentPos) {
-            paperStateRef.current[pairKey] = { ...base, seenOnce: true, seededStrategyPos: seededPos }
-            setPaperState(prev => ({ ...prev, [pairKey]: paperStateRef.current[pairKey] }))
-            addPaperLog(`${pairKey.replace('USDT','')} ${price.toFixed(4)} — waiting for new signal (seeded: ${seededPos})`, 'info')
-            await sleep(600)
-            continue
-          }
-          paperStateRef.current[pairKey] = { ...prevPs, seededStrategyPos: null }
-          setPaperState(prev => ({ ...prev, [pairKey]: paperStateRef.current[pairKey] }))
-        }
-
         // ── No position but strategy says open → enter
         const qty = (amount * pairLev) / price
         const next = { ...base, seenOnce: true, seededStrategyPos: null, position: strategyPos, entry: price, qty, realizedPnl: prevPs.realizedPnl || 0, trades: prevPs.trades || [] }
@@ -746,7 +776,11 @@ export default function EvaBot({ evaBotPairsByExchange, onRemovePair, onClearPai
         addPaperLog(`${pairKey.replace('USDT','')} ${strategyPos === 'LONG' ? '↑' : '↓'} ${strategyPos} @ $${price.toFixed(4)} | $${amount} × ${pairLev}x${slTpNote ? ` | ${slTpNote}` : ''}`, strategyPos === 'LONG' ? 'long' : 'short')
         sendNotification(`${strategyPos === 'LONG' ? '📈' : '📉'} ${pairKey.replace('USDT','')} ${strategyPos} opened @ $${price.toFixed(4)} | $${amount} × ${pairLev}x [Demo]`)
       } catch (e) {
-        addPaperLog(`${pairKey.replace('USDT','')} error: ${e.message}`, 'error')
+        if (isRateLimit(e)) {
+          addPaperLog(`${pairKey.replace('USDT','')} rate limit — retries exhausted, skipping this cycle`, 'warn')
+        } else {
+          addPaperLog(`${pairKey.replace('USDT','')} error: ${e.message}`, 'error')
+        }
       }
       await sleep(600)
     }
@@ -755,9 +789,12 @@ export default function EvaBot({ evaBotPairsByExchange, onRemovePair, onClearPai
 
   const handlePaperStart = useCallback(() => {
     if (uniquePaperPairs.length === 0) return
+    // Reset seeding on every start so we never enter a mid-signal position
+    paperStateRef.current = {}
+    setPaperState({})
     setPaperRunning(true)
     setPaperLogs([])
-    addPaperLog('Demo started — seeding EVA signal (closed bars only)...', 'success')
+    addPaperLog('Demo started — seeding signals, will enter on next NEW signal only...', 'success')
     const cycle = makePaperCycle()
     cycle()
     paperIntervalRef.current = setInterval(cycle, POLL_INTERVAL)
@@ -791,16 +828,32 @@ export default function EvaBot({ evaBotPairsByExchange, onRemovePair, onClearPai
       setShowApiSetup(true)
       return
     }
+    // Reset seeding on every start so first cycle always seeds (never enters mid-signal)
+    const pairsForEx = (evaBotPairsByExchange || {})[ex] || []
+    pairsForEx.forEach(p => {
+      const pk = `${p.symbol}_${p.tf}`
+      updatePairState(ex, pk, ps => ({ ...ps, seenOnce: false, seededStrategyPos: null, position: null, entry: null, totalQty: null }))
+    })
     setExcState(prev => ({ ...prev, [ex]: { ...prev[ex], running: true } }))
-    addLog(ex, 'EVA started — watching for signals, will trade on first signal...', 'success')
+    addLog(ex, 'EVA started — seeding current signals, will enter on next NEW signal only...', 'success')
 
     const cycle = makeRunBotCycle(ex)
     cycle()
-    intervalsRef.current[ex] = setInterval(cycle, POLL_INTERVAL)
+    const scheduleNext = () => {
+      const pairs = (evaBotPairsByExchange || {})[ex] || []
+      const minTf = pairs.reduce((min, p) => Math.min(min, parseInt(p.tf) || 15), 15)
+      const wait = msUntilNextBarClose(minTf)
+      intervalsRef.current[ex] = setTimeout(async () => {
+        if (!intervalsRef.current[ex]) return
+        await cycle()
+        scheduleNext()
+      }, wait)
+    }
+    scheduleNext()
   }
 
   const handleStop = (ex) => {
-    clearInterval(intervalsRef.current[ex])
+    clearTimeout(intervalsRef.current[ex])
     intervalsRef.current[ex] = null
     setExcState(prev => ({
       ...prev,
