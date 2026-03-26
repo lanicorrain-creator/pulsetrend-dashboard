@@ -1,8 +1,46 @@
+import { useState, useEffect } from 'react'
 import { T as Translations } from '../i18n'
+
+function getEtMinutes() {
+  const now = new Date()
+  const month = now.getUTCMonth() + 1
+  const day   = now.getUTCDate()
+  const etDst = (month > 3 && month < 11) || (month === 3 && day >= 8) || (month === 11 && day < 1)
+  const etMs  = now.getTime() - (etDst ? 4 : 5) * 3600 * 1000
+  const et    = new Date(etMs)
+  return et.getUTCHours() * 60 + et.getUTCMinutes()
+}
+
+function useNyseDangerZone() {
+  const [active, setActive] = useState(() => {
+    const m = getEtMinutes()
+    return m >= 450 && m < 690  // 07:30–11:30 ET
+  })
+  useEffect(() => {
+    const schedule = () => {
+      const m = getEtMinutes()
+      const isActive = m >= 450 && m < 690
+      setActive(isActive)
+      // Set timeout to flip at the next boundary
+      const msToNext = isActive
+        ? (690 - m) * 60000  // ms until 11:30 ET (zone end)
+        : m < 450
+          ? (450 - m) * 60000  // ms until 07:30 ET (zone start)
+          : (1440 - m + 450) * 60000  // past end, wait until tomorrow's 07:30
+      const t = setTimeout(schedule, msToNext)
+      return t
+    }
+    const t = schedule()
+    return () => clearTimeout(t)
+  }, [])
+  return active
+}
 
 export default function SentimentBar({ coinData, watchlistData, sortMode, btcRocket = 0, btcSignal = null, t: tProp }) {
   const t = tProp || Translations.en
-  const source = sortMode === 'watchlist' ? (watchlistData || []) : (coinData || [])
+  const dangerZone = useNyseDangerZone()
+  const [showDangerInfo, setShowDangerInfo] = useState(false)
+  const source = coinData || []
   const sigs = source.map(d => d.signal).filter(Boolean)
   if (sigs.length === 0) return null
 
@@ -80,12 +118,30 @@ export default function SentimentBar({ coinData, watchlistData, sortMode, btcRoc
     isBullishLabel ? 'var(--green)' :
     isBearishLabel ? 'var(--red)' : 'var(--amber)'
 
-  const isWatchlist = sortMode === 'watchlist'
-  const sentimentLabel = isWatchlist ? t.watchlistSentiment : t.overallMarketSentiment
+  const sentimentLabel = t.overallMarketSentiment
   const coinCount = sigs.length
 
   return (
-    <div className="bg-[#141414] border border-[#222] rounded-2xl p-6">
+    <div className={`bg-[#141414] rounded-2xl p-6 relative transition-all duration-500 ${dangerZone ? 'border border-[#555]' : 'border border-[#222]'}`}>
+      {dangerZone && (
+        <>
+          <button
+            onClick={() => setShowDangerInfo(v => !v)}
+            className="absolute -top-2.5 left-1/2 -translate-x-1/2 bg-[#1a1a1a] border border-[#555] text-[#777] hover:text-[#aaa] hover:border-[#777] text-[9px] font-bold uppercase tracking-widest px-2 py-0.5 rounded transition-colors duration-200 cursor-pointer"
+          >
+            Danger Zone
+          </button>
+          {showDangerInfo && (
+            <div className="absolute top-4 left-1/2 -translate-x-1/2 z-50 w-72 bg-[#1a1a1a] border border-[#555] rounded-xl p-4 shadow-2xl" onClick={e => e.stopPropagation()}>
+              <button onClick={() => setShowDangerInfo(false)} className="absolute top-2 right-3 text-[#555] hover:text-white text-sm">×</button>
+              <p className="text-[#aaa] text-[10px] font-bold uppercase tracking-wider mb-2">Why Danger Zone?</p>
+              <p className="text-[#777] text-[10px] leading-relaxed">The NYSE opens at 09:30 ET. The two hours before and after the open (07:30–11:30 ET) are historically the most volatile period of the trading day.</p>
+              <p className="text-[#777] text-[10px] leading-relaxed mt-2">Large institutional orders hit the market at open, causing sharp and often unpredictable price swings across crypto and traditional assets. Signals during this window have a higher probability of being false or getting stopped out.</p>
+              <p className="text-[#555] text-[10px] leading-relaxed mt-2 italic">Proceed with caution or wait for the window to pass.</p>
+            </div>
+          )}
+        </>
+      )}
       <div className="flex items-center justify-between mb-4">
         <div>
           <p className="text-[#555] text-xs uppercase tracking-wider mb-1">
