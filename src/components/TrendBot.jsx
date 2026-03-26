@@ -42,9 +42,9 @@ function makeInitialExcState() {
 }
 
 // Determine Kite VWAP trend: true = bullish (LONG), false = bearish (SHORT), null = neutral
-// Uses 4-TF VWAP confluence: all positive = bullish, all negative = bearish
-function detectKiteTrend(k30m, k1h, k3h, k4h) {
-  const { color } = calcKiteTrend(k30m, k1h, k3h, k4h)
+// Uses 3-TF VWAP confluence (1h/3h/4h) — matches CoinCard calcKiteVwapTrades exactly
+function detectKiteTrend(k1h, k3h, k4h) {
+  const { color } = calcKiteTrend(k1h, k3h, k4h)
   return color  // true = green/bullish, false = red/bearish, null = neutral
 }
 
@@ -404,6 +404,15 @@ export default function TrendBot({ trendBotPairsByExchange, onRemovePair, onClea
   }
 
   const sleep = (ms) => new Promise(r => setTimeout(r, ms))
+  const isRateLimit = (e) => /rate limit|too many|10006|10018|50011|1003|429/i.test(e?.message || '')
+  const fetchWithRetry = async (fn, maxRetries = 5) => {
+    for (let i = 1; i <= maxRetries; i++) {
+      try { return await fn() } catch (e) {
+        if (isRateLimit(e) && i < maxRetries) { await sleep(2000); continue }
+        throw e
+      }
+    }
+  }
 
   // ── Core trend bot cycle ────────────────────────────────────────────────────
   const makeRunBotCycle = useCallback((ex) => {
@@ -438,15 +447,14 @@ export default function TrendBot({ trendBotPairsByExchange, onRemovePair, onClea
       for (const pair of pairs) {
         const pairKey = `${pair.symbol}_${pair.tf}`
         try {
-          // Fetch Kite VWAP timeframes: 30m, 1h, 3h, 4h + 5m for price
-          const k5m  = await API.getKlines(pair.symbol, '5',   100); await sleep(300)
-          const k30m = await API.getKlines(pair.symbol, '30',  200); await sleep(300)
-          const k1h  = await API.getKlines(pair.symbol, '60',  200); await sleep(300)
-          const k3h  = await API.getKlines(pair.symbol, '180', 200); await sleep(300)
-          const k4h  = await API.getKlines(pair.symbol, '240', 200); await sleep(300)
+          // Fetch Kite VWAP timeframes: 1h, 3h, 4h + 5m for price (with rate limit retry)
+          const k5m  = await fetchWithRetry(() => API.getKlines(pair.symbol, '5',   100)); await sleep(300)
+          const k1h  = await fetchWithRetry(() => API.getKlines(pair.symbol, '60',  1440)); await sleep(300)
+          const k3h  = await fetchWithRetry(() => API.getKlines(pair.symbol, '180', 480)); await sleep(300)
+          const k4h  = await fetchWithRetry(() => API.getKlines(pair.symbol, '240', 360)); await sleep(300)
 
           // Strip last incomplete (forming) bar before computing signal — no repaint
-          const currentColor = detectKiteTrend(k30m.slice(0,-1), k1h.slice(0,-1), k3h.slice(0,-1), k4h.slice(0,-1))
+          const currentColor = detectKiteTrend(k1h.slice(0,-1), k3h.slice(0,-1), k4h.slice(0,-1))
           const prevState = pairStatesRefs.current[ex][pairKey] || {}
           const prevColor = prevState.color  // undefined = not yet seeded, null = neutral
           const currentPos = prevState.position || null
@@ -709,17 +717,15 @@ export default function TrendBot({ trendBotPairsByExchange, onRemovePair, onClea
     for (const pair of pairs) {
       const pairKey = pair.symbol
       try {
-        const [k5m, k30m, k1h, k3h, k4h] = await Promise.all([
-          API.getKlines(pairKey, '5',   200),
-          API.getKlines(pairKey, '30',  200),
-          API.getKlines(pairKey, '60',  200),
-          API.getKlines(pairKey, '180', 200),
-          API.getKlines(pairKey, '240', 200),
+        const [k5m, k1h, k3h, k4h] = await Promise.all([
+          fetchWithRetry(() => API.getKlines(pairKey, '5',   100)),
+          fetchWithRetry(() => API.getKlines(pairKey, '60',  1440)),
+          fetchWithRetry(() => API.getKlines(pairKey, '180', 480)),
+          fetchWithRetry(() => API.getKlines(pairKey, '240', 360)),
         ])
         // Strip last (incomplete) bar — same fix as calcKiteVwapTrades
         const { color: currentColor } = calcKiteTrend(
-          k30m.slice(0, -1), k1h.slice(0, -1),
-          k3h.slice(0, -1),  k4h.slice(0, -1)
+          k1h.slice(0, -1), k3h.slice(0, -1), k4h.slice(0, -1)
         )
         const price = k5m[k5m.length - 2].close  // last closed bar
 
@@ -830,7 +836,11 @@ export default function TrendBot({ trendBotPairsByExchange, onRemovePair, onClea
           }
         }
       } catch (e) {
-        addPaperLog(`${pairKey.replace('USDT','')} error: ${e.message}`, 'error')
+        if (isRateLimit(e)) {
+          addPaperLog(`${pairKey.replace('USDT','')} rate limit — retries exhausted, skipping this cycle`, 'warn')
+        } else {
+          addPaperLog(`${pairKey.replace('USDT','')} error: ${e.message}`, 'error')
+        }
       }
       await sleep(600)
     }
