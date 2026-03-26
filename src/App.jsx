@@ -58,6 +58,8 @@ function Dashboard() {
   const [connected,  setConnected]  = useState(false)
   const [sortMode,   setSortMode]   = useState('marketcap') // 'marketcap' | 'volume' | 'gainers' | 'losers' | 'watchlist'
   const [dropOpen,   setDropOpen]   = useState(false)
+  const [showRiskInfo, setShowRiskInfo] = useState(false)
+  const [showEasterEgg, setShowEasterEgg] = useState(false)
   const [btcRocketState, setBtcRocketState] = useState(0)
   const [watchlist, setWatchlist] = useState(() => {
     try { return JSON.parse(localStorage.getItem('watchlist') || '[]') } catch { return [] }
@@ -1094,6 +1096,12 @@ function Dashboard() {
                 )}
               </div>
             )}
+            <button
+              onClick={e => { e.stopPropagation(); setShowRiskInfo(true) }}
+              className="flex items-center justify-center w-4 h-4 rounded-full bg-[#ff000022] border border-[#ff444466] text-[#ff4444] text-[9px] font-black hover:bg-[#ff000044] transition-colors flex-shrink-0"
+              style={{ fontStyle: 'italic' }}
+              title="Risk Disclosure"
+            >i</button>
 
             {/* Bot button — Nova for crypto, EVA for metatrader */}
             {mode === 'crypto' && (
@@ -1431,12 +1439,100 @@ function Dashboard() {
         <p className="text-center text-[#222] text-xs pb-2">
           {t.footerMain}
         </p>
+        <p className="text-center pb-2">
+          <button onClick={() => setShowEasterEgg(true)} className="text-[#1a1a1a] hover:text-[#444] text-[9px] transition-colors duration-300 bg-transparent border-none cursor-pointer">📖</button>
+        </p>
         <p className="text-center text-[#222] text-[10px] pb-4 max-w-xl mx-auto leading-relaxed">
           {t.footerDisclaimer}
         </p>
       </div>
 
       <MtSiaBot mtSiaPairs={mtSiaPairs} onAddPair={addMtSiaPair} onRemovePair={removeMtSiaPair} onClearPairs={clearMtSiaPairs} open={mtSiaOpen} onToggleOpen={setMtSiaOpen} t={t} />
+
+      {showRiskInfo && (
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70" onClick={() => setShowRiskInfo(false)}>
+          <div className="relative w-[90vw] max-w-lg bg-[#111] border border-[#ff444433] rounded-2xl p-6 shadow-2xl mx-4 max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+            <button onClick={() => setShowRiskInfo(false)} className="absolute top-3 right-4 text-[#555] hover:text-white text-lg leading-none">×</button>
+            <div className="flex items-center gap-2 mb-4">
+              <span className="flex items-center justify-center w-7 h-7 rounded-full bg-[#ff000022] border border-[#ff444466] text-[#ff4444] text-[15px] font-black" style={{ fontStyle: 'italic' }}>i</span>
+              <h2 className="text-white font-bold text-sm">Risk Disclosure & Operational Guidelines</h2>
+            </div>
+            <div className="space-y-4 text-[11px] leading-relaxed text-[#999]">
+              <p>Trading with automated systems involves significant risk, as these bots typically follow rigid algorithms for market entry and exit. It is critical to recognize that historical backtesting results are not a guarantee of future performance. For a more comprehensive strategy, utilize the real-time open positions of these bots as a supplementary data point for your own technical analysis.</p>
+              <div>
+                <p className="text-[#f59e0b] font-bold mb-2">System-Specific Protocols</p>
+                <p className="text-[#777] mb-3">To ensure optimal risk management, please adhere to the following guidelines based on the tool you are utilizing:</p>
+                <div className="space-y-3">
+                  <div>
+                    <p className="text-[#3b82f6] font-bold mb-1">⟢ NOVA</p>
+                    <ul className="space-y-1 pl-2">
+                      <li><span className="text-white font-semibold">Leverage Limits:</span> Do not exceed 5x leverage if positions are left unattended overnight or if you are not actively monitoring the market.</li>
+                      <li><span className="text-white font-semibold">Manual Oversight:</span> Whenever possible, prioritize closing positions manually to ensure execution aligns with current market conditions.</li>
+                    </ul>
+                  </div>
+                  <div>
+                    <p className="text-[#7c3aed] font-bold mb-1">👧 SIA</p>
+                    <ul className="space-y-1 pl-2">
+                      <li><span className="text-white font-semibold">Duration & Volatility:</span> SIA may maintain open positions for up to three days. Given the inherent volatility of the cryptocurrency market, exercise caution and ensure your risk tolerance accounts for multi-day price fluctuations.</li>
+                    </ul>
+                  </div>
+                  <div>
+                    <p className="text-[#10b981] font-bold mb-1">👧🏻 EVA</p>
+                    <ul className="space-y-1 pl-2">
+                      <li><span className="text-white font-semibold">Long-Term Stability:</span> When properly optimized with the best settings for a specific asset, EVA is designed to be more resilient over extended periods, making it suitable for a "set and forget" approach.</li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+              <div>
+                <p className="text-[#ff4444] font-bold mb-2">⚠ API Rate Limits</p>
+                <p>To mitigate rate limit risks when running multiple bots, distribute traffic across unique API keys. The most effective strategy is to utilize Bybit sub-accounts, assigning a dedicated account to each bot. Or have one bot running on Bybit and one on Binance.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showEasterEgg && (
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80" onClick={() => setShowEasterEgg(false)}>
+          <div className="relative w-[90vw] max-w-lg bg-[#111] border border-[#333] rounded-2xl p-6 shadow-2xl mx-4 max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+            <button onClick={() => setShowEasterEgg(false)} className="absolute top-3 right-4 text-[#555] hover:text-white text-lg leading-none">×</button>
+            <div className="flex items-center gap-2 mb-4">
+              <span className="text-xl">📖</span>
+              <h2 className="text-white font-bold text-sm">$100 to a Million</h2>
+            </div>
+            <div className="space-y-3 text-[11px] leading-relaxed text-[#999]">
+              <p>It goes like this...</p>
+              <p><span className="text-white font-semibold">The First Month:</span> You invest 100 EUR... by the end of the current month, you must make a 12% profit on the invested 100 EUR so that you have 112 EUR at the end of the month.</p>
+              <p><span className="text-white font-semibold">The Second Month:</span> You invest another 100 EUR and, by the end of the month, make a new 12% profit based on the previous profit/investment, so that you have 237 EUR at the end of the month.</p>
+              <p><span className="text-white font-semibold">The Third Month:</span> You repeat this so that at the end of the month you have a total of 337.9 EUR.</p>
+              <p>You do the same for the fifth, sixth, and twelfth months so that at the end of the first year, you have 2,702 EUR.</p>
+              <p>At the beginning of the sixth year, from your monthly investments and profits of 100 EUR, we would have 1,049,949 EUR.</p>
+              <p>If you can afford to invest 1,000 EUR. You would reach a million by the middle of the fourth year.</p>
+              <p>For many 100 EUR a month is a lot of money, but even if you invested only 50 EUR every month, you would still reach a million within six years... but <span className="text-white italic">"One Hundred to a Million"</span> just sounds better.</p>
+              <p className="text-white font-semibold mt-2">Now for the main question...</p>
+              <p className="text-white font-bold">HOW DO I GET A GUARANTEED 12% PER MONTH?</p>
+              <p className="text-white font-semibold">To be honest...</p>
+              <p>Nothing is guaranteed.</p>
+              <p>The market is unpredictable; you don't have time to monitor it; you have children, friends, a job, etc.</p>
+              <p>Personally... I am not a financial advisor with the right to advise anyone on where to invest your hard-earned money. I am a realist: when something sounds too good to be true, it usually is.</p>
+              <p>However, I know that this is the BEST and ONLY way that offers you the possibility of REAL EARNINGS wherever you are... at home, on holiday, in bed, and without the need for prior education or knowledge. Trading enables immediate earning -large earnings - regardless of who you are.</p>
+              <p className="text-white font-semibold">If you are ready for this journey.</p>
+              <p className="text-white font-bold">Welcome to PulseTrend</p>
+            </div>
+            <div className="mt-5 text-center">
+              <a
+                href="https://a.co/d/0ehUumXo"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-block bg-[#f59e0b] hover:bg-[#fbbf24] text-black font-bold text-xs px-5 py-2.5 rounded-xl transition-colors duration-200"
+              >
+                Get the Book on Amazon →
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
