@@ -299,14 +299,14 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
       sends.push(fetch(`https://api.telegram.org/bot${tgBotToken}/sendMessage`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat_id: tgChatId, text: `🧪 H&R\n${message}`, parse_mode: 'HTML' }),
+        body: JSON.stringify({ chat_id: tgChatId, text: `NOVA\n${message}`, parse_mode: 'HTML' }),
       }).catch(() => {}))
     }
     if (discordWebhook) {
       sends.push(fetch(discordWebhook, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: `🧪 **H&R**\n${message}` }),
+        body: JSON.stringify({ content: `**NOVA**\n${message}` }),
       }).catch(() => {}))
     }
     await Promise.all(sends)
@@ -326,7 +326,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
           const res = await fetch(`https://api.telegram.org/bot${tgBotToken}/sendMessage`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ chat_id: tgChatId, text: '🧪 H&R\nTest notification — connected successfully!', parse_mode: 'HTML' }),
+            body: JSON.stringify({ chat_id: tgChatId, text: 'NOVA\nTest notification — connected successfully!', parse_mode: 'HTML' }),
           })
           const data = await res.json()
           results.push(data.ok)
@@ -335,7 +335,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
           const res = await fetch(discordWebhook, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ content: '🧪 **H&R**\nTest notification — connected successfully!' }),
+            body: JSON.stringify({ content: '**NOVA**\nTest notification — connected successfully!' }),
           })
           results.push(res.ok)
         }
@@ -392,6 +392,15 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
   }
 
   const sleep = (ms) => new Promise(r => setTimeout(r, ms))
+  const isRateLimit = (e) => /rate limit|too many|10006|10018|50011|1003|429/i.test(e?.message || '')
+  const fetchWithRetry = async (fn, maxRetries = 5) => {
+    for (let i = 1; i <= maxRetries; i++) {
+      try { return await fn() } catch (e) {
+        if (isRateLimit(e) && i < maxRetries) { await sleep(2000); continue }
+        throw e
+      }
+    }
+  }
 
   // ── Core trend bot cycle ────────────────────────────────────────────────────
   const makeRunBotCycle = useCallback((ex) => {
@@ -430,13 +439,13 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
       for (const pair of pairs) {
         const pairKey = `${pair.symbol}_${pair.tf}`
         try {
-          // Fetch 6 timeframes for Kite + Goose
-          const klines15m = await API.getKlines(pair.symbol, '15', 5760); await sleep(300)
-          const klines1h  = await API.getKlines(pair.symbol, '60', 1440); await sleep(300)
-          const klines3h  = await API.getKlines(pair.symbol, '180', 480); await sleep(300)
-          const klines4h  = await API.getKlines(pair.symbol, '240', 360); await sleep(300)
-          const klines1m  = await API.getKlines(pair.symbol, '1', 2880); await sleep(300)
-          const klines3m  = await API.getKlines(pair.symbol, '3', 17280); await sleep(300)
+          // Fetch 6 timeframes for Kite + Goose — matches CoinCard exactly
+          const klines15m = await fetchWithRetry(() => API.getKlines(pair.symbol, '15', 5760)); await sleep(300)
+          const klines1h  = await fetchWithRetry(() => API.getKlines(pair.symbol, '60', 1440)); await sleep(300)
+          const klines3h  = await fetchWithRetry(() => API.getKlines(pair.symbol, '180', 480)); await sleep(300)
+          const klines4h  = await fetchWithRetry(() => API.getKlines(pair.symbol, '240', 360)); await sleep(300)
+          const klines1m  = await fetchWithRetry(() => API.getKlines(pair.symbol, '1',  2880)); await sleep(300)
+          const klines3m  = await fetchWithRetry(() => API.getKlines(pair.symbol, '3',  17280)); await sleep(300)
 
           const pairLeverage = pair.leverage ?? LEVERAGE
           const trades = calcKiteGooseTrades(klines15m, klines1h, klines3h, klines4h, klines1m, klines3m, { leverage: pairLeverage })
@@ -555,8 +564,8 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
             await API.setLeverage(pair.symbol, pairLeverage)
             await API.placeOrder(pair.symbol, orderSide, qtyStr)
             updatePairState(ex, pairKey, ps => ({ ...ps, position: side, entry: price, totalQty: qty, seeded: true, price }))
-            addLog(ex, `${pair.symbol} ${side} opened @ $${price.toFixed(2)} | ${qtyStr} qty | ${pairLeverage}x | H&R signal`, side === 'LONG' ? 'long' : 'short')
-            sendNotification(`${side === 'LONG' ? '📈' : '📉'} ${side} opened (H&R signal)\n${pair.symbol} @ $${price.toFixed(2)} | ${pairLeverage}x leverage`)
+            addLog(ex, `${pair.symbol} ${side} opened @ $${price.toFixed(2)} | ${qtyStr} qty | ${pairLeverage}x | NOVA signal`, side === 'LONG' ? 'long' : 'short')
+            sendNotification(`${side === 'LONG' ? '📈' : '📉'} ${side} opened (NOVA signal)\n${pair.symbol} @ $${price.toFixed(2)} | ${pairLeverage}x leverage`)
           } catch (e) { addLog(ex, `${pair.symbol} Error opening ${side}: ${e.message}`, 'error') }
 
         } catch (e) {
@@ -605,7 +614,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
   }, [])
 
   // ── Paper trading cycle — mirrors the real bot exactly ───────────────────────
-  // Fetches closed bars (strips last), detects H&R signals, paper trades
+  // Fetches closed bars (strips last), detects NOVA signals, paper trades
   const makePaperCycle = useCallback(() => async () => {
     const pairs = uniquePaperPairs
     if (pairs.length === 0) return
@@ -614,13 +623,13 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
     for (const pair of pairs) {
       const pairKey = pair.symbol
       try {
-        // Fetch 6 TFs for Kite + Goose — bar counts match card (App.jsx) exactly
-        const klines15m = await API.getKlines(pairKey, '15', 5760); await sleep(300)
-        const klines1h  = await API.getKlines(pairKey, '60', 1440); await sleep(300)
-        const klines3h  = await API.getKlines(pairKey, '180', 480); await sleep(300)
-        const klines4h  = await API.getKlines(pairKey, '240', 360); await sleep(300)
-        const klines1m  = await API.getKlines(pairKey, '1', 2880); await sleep(300)
-        const klines3m  = await API.getKlines(pairKey, '3', 17280); await sleep(300)
+        // Fetch 6 TFs for Kite + Goose — matches CoinCard exactly
+        const klines15m = await fetchWithRetry(() => API.getKlines(pairKey, '15', 5760)); await sleep(300)
+        const klines1h  = await fetchWithRetry(() => API.getKlines(pairKey, '60', 1440)); await sleep(300)
+        const klines3h  = await fetchWithRetry(() => API.getKlines(pairKey, '180', 480)); await sleep(300)
+        const klines4h  = await fetchWithRetry(() => API.getKlines(pairKey, '240', 360)); await sleep(300)
+        const klines1m  = await fetchWithRetry(() => API.getKlines(pairKey, '1',  2880)); await sleep(300)
+        const klines3m  = await fetchWithRetry(() => API.getKlines(pairKey, '3',  17280)); await sleep(300)
 
         const pairLev = pair.leverage ?? LEVERAGE
         const trades = calcKiteGooseTrades(klines15m, klines1h, klines3h, klines4h, klines1m, klines3m, { leverage: pairLev })
@@ -714,7 +723,11 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
         addPaperLog(`${pairKey.replace('USDT','')} ${strategyPos === 'LONG' ? '↑' : '↓'} ${strategyPos} @ $${price.toFixed(4)} | $${amount} × ${pairLev}x`, strategyPos === 'LONG' ? 'long' : 'short')
         sendNotification(`${strategyPos === 'LONG' ? '📈' : '📉'} ${pairKey.replace('USDT','')} ${strategyPos} opened @ $${price.toFixed(4)} | $${amount} × ${pairLev}x [Demo]`)
       } catch (e) {
-        addPaperLog(`${pairKey.replace('USDT','')} error: ${e.message}`, 'error')
+        if (isRateLimit(e)) {
+          addPaperLog(`${pairKey.replace('USDT','')} rate limit — retries exhausted, skipping this cycle`, 'warn')
+        } else {
+          addPaperLog(`${pairKey.replace('USDT','')} error: ${e.message}`, 'error')
+        }
       }
       await sleep(600)
     }
@@ -725,7 +738,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
     if (uniquePaperPairs.length === 0) return
     setPaperRunning(true)
     setPaperLogs([])
-    addPaperLog('Demo started — seeding H&R signal (closed bars only)...', 'success')
+    addPaperLog('Demo started — seeding NOVA signal (closed bars only)...', 'success')
     const cycle = makePaperCycle()
     cycle()
     paperIntervalRef.current = setInterval(cycle, POLL_INTERVAL)
@@ -760,7 +773,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
       return
     }
     setExcState(prev => ({ ...prev, [ex]: { ...prev[ex], running: true } }))
-    addLog(ex, 'H&R started — watching for signals, will trade on first signal...', 'success')
+    addLog(ex, 'NOVA started — watching for signals, will trade on first signal...', 'success')
 
     const cycle = makeRunBotCycle(ex)
     cycle()
@@ -774,7 +787,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
       ...prev,
       [ex]: { ...prev[ex], running: false, realizedPnl: 0, startBalance: null }
     }))
-    addLog(ex, 'H&R stopped', 'info')
+    addLog(ex, 'NOVA stopped', 'info')
   }
 
   const handleOpenClick = () => {
@@ -831,7 +844,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
       {isOpen && (
         <div className="fixed top-14 right-[200px] z-50 w-[380px] max-h-[calc(100vh-80px)] bg-[#0d0d0d] border border-[#222] rounded-2xl shadow-2xl flex flex-col overflow-hidden">
 
-          {/* H&R Info Modal */}
+          {/* NOVA Info Modal */}
           {showEvaInfo && (
             <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70" onClick={() => setShowEvaInfo(false)}>
               <div className="relative w-[90vw] max-w-lg bg-[#111] border border-[#3b82f633] rounded-2xl p-6 shadow-2xl mx-4 max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
@@ -871,7 +884,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
           {/* Header */}
           <div className="flex items-center justify-between px-4 py-3 border-b border-[#1a1a1a]">
             <div className="flex items-center gap-2">
-              <span className={`text-base leading-none ${anyRunning || paperRunning ? 'animate-pulse' : ''}`}>🧪</span>
+              <span className={`text-[#3b82f6] text-base leading-none ${anyRunning || paperRunning ? 'animate-pulse' : ''}`}>⟢</span>
               <span className="text-white font-bold text-sm">⟢ NOVA</span>
               {anyRunning && <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-[#3b82f622] text-[#3b82f6] font-bold">LIVE</span>}
               {paperRunning && <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-[#f59e0b22] text-[#f59e0b] font-bold animate-pulse">DEMO</span>}
@@ -1351,7 +1364,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
                       onClick={() => handleStop(activeTab)}
                       className="w-full flex items-center justify-center gap-2 bg-[#1a1a1a] hover:bg-[#ff000022] border border-[#333] hover:border-[#ff0000] text-[#888] hover:text-[#ff0000] font-bold py-2 rounded-xl transition-all text-xs"
                     >
-                      <Square size={12} /> {'Stop H&R'}
+                      <Square size={12} /> {'Stop NOVA'}
                     </button>
                   ) : (
                     <button
@@ -1359,7 +1372,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
                       disabled={evaBotPairs.length === 0}
                       className="w-full flex items-center justify-center gap-2 bg-[#3b82f6] hover:bg-[#059669] disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold py-2 rounded-xl transition-all text-xs"
                     >
-                      <Play size={12} /> {'Start H&R'}
+                      <Play size={12} /> {'Start NOVA'}
                     </button>
                   )}
                 </div>
