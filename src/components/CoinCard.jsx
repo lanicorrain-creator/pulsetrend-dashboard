@@ -69,6 +69,25 @@ export default function CoinCard({ data, rank, onAddToBot, botPairs, onAddToTren
   const [showChart, setShowChart] = useState(false)
   const up = ticker.change24h >= 0
 
+  // ── Coin notes ──────────────────────────────────────────────────────────────
+  const sym = ticker.symbol
+  const [noteText, setNoteText] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('coin_notes') || '{}')[sym] || '' } catch { return '' }
+  })
+  const [noteEditing, setNoteEditing] = useState(false)
+  const noteInputRef = useRef(null)
+  const notePreEditRef = useRef('')
+  const saveNote = (text) => {
+    const trimmed = text.trim()
+    setNoteText(trimmed)
+    setNoteEditing(false)
+    try {
+      const all = JSON.parse(localStorage.getItem('coin_notes') || '{}')
+      if (trimmed) { all[sym] = trimmed } else { delete all[sym] }
+      localStorage.setItem('coin_notes', JSON.stringify(all))
+    } catch {}
+  }
+
 
   // Current Trend / candle color (Pine barcolor: ema200_1m vs ema200_5m + close position)
   const cGreen = sig?.candleGreen
@@ -211,6 +230,45 @@ export default function CoinCard({ data, rank, onAddToBot, botPairs, onAddToTren
               }
             </button>
             <p className="text-[#444] text-xs">{mode === 'metatrader' ? t.forexSpot5m : ''}</p>
+            {/* Coin note */}
+            <div className="flex items-center gap-1 mt-0.5">
+              {!noteEditing && (
+                <button
+                  onClick={() => { notePreEditRef.current = noteText; setNoteEditing(true); setTimeout(() => noteInputRef.current?.focus(), 0) }}
+                  className="text-[#333] hover:text-[#f59e0b] transition-colors flex-shrink-0"
+                  title={noteText ? 'Edit note' : 'Add note'}
+                >
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+                    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+                  </svg>
+                </button>
+              )}
+              {noteEditing ? (
+                <input
+                  ref={noteInputRef}
+                  type="text"
+                  value={noteText}
+                  maxLength={80}
+                  onChange={e => setNoteText(e.target.value)}
+                  onBlur={e => saveNote(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') saveNote(e.target.value)
+                    if (e.key === 'Escape') { setNoteText(notePreEditRef.current); setNoteEditing(false) }
+                  }}
+                  placeholder="Add a note…"
+                  className="text-[9px] text-[#888] bg-[#0d0d0d] border border-[#333] focus:border-[#f59e0b55] rounded px-1.5 py-0.5 outline-none w-36"
+                />
+              ) : noteText ? (
+                <span
+                  onClick={() => { notePreEditRef.current = noteText; setNoteEditing(true); setTimeout(() => noteInputRef.current?.focus(), 0) }}
+                  className="text-[9px] text-[#555] hover:text-[#888] cursor-pointer truncate max-w-[120px]"
+                  title={noteText}
+                >
+                  {noteText}
+                </span>
+              ) : null}
+            </div>
           </div>
         </div>
         <div className="flex items-center gap-1.5 flex-shrink-0">
@@ -605,6 +663,11 @@ function SignalStatsPanel({ recentSignals, symbol, klines, htfVwaps, crossEmas, 
     setAutoOptDone(true)
     setTimeout(() => setAutoOptDone(false), 2500)
   }
+
+  // Auto-run SIA optimizer on panel open
+  useEffect(() => {
+    if (!autoOptDone && trendClosed.length >= 5) runAutoOptimize()
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Compound simulation ──
   // SL/TP is already baked into pctChange by calcKiteVwapTrades — just multiply by leverage
@@ -1340,7 +1403,6 @@ function SignalStatsPanel({ recentSignals, symbol, klines, htfVwaps, crossEmas, 
 const EVA_TF_OPTIONS = [
   { label: '15m', baseKey: 'k15m', htfKey: 'k1h',  tf: '15' },
   { label: '30m', baseKey: 'k30m', htfKey: 'k1h',  tf: '30' },
-  { label: '1h',  baseKey: 'k1h',  htfKey: 'k4h',  tf: '60' },
 ]
 
 function EvaStatsPanel({ symbol, klines, onClose, onAddToTrendBot, trendBotPairs, onAddToEvaBot, evaBotPairs, t: tProp, mode = 'crypto' }) {
@@ -1389,7 +1451,7 @@ function EvaStatsPanel({ symbol, klines, onClose, onAddToTrendBot, trendBotPairs
       if (res.bestSL != null) setUserSL(String(res.bestSL))
       if (res.bestTP != null) setUserTP(String(res.bestTP))
       if (res.bestLev != null) setTradeLeverage(res.bestLev)
-      if (res.bestML != null) setEvaMaxLen(res.bestML)
+      // max_len is fixed at 5 — never changes, ensures bot and CoinCard always match
       evaWorkerRef.current = null
     }
     worker.onerror = (e) => {
@@ -1404,6 +1466,18 @@ function EvaStatsPanel({ symbol, klines, onClose, onAddToTrendBot, trendBotPairs
       EVA_FEE_PCT: 0.03,
     })
   }
+
+  // Auto-run EVA optimizer on panel open + whenever timeframe changes
+  useEffect(() => {
+    // Terminate any in-progress worker from previous TF
+    if (evaWorkerRef.current) { evaWorkerRef.current.terminate(); evaWorkerRef.current = null }
+    setEvaOptRunning(false)
+    setEvaOptDone(false)
+    if (baseCandles && baseCandles.length >= 20) runEvaAutoOptimize()
+    return () => {
+      if (evaWorkerRef.current) { evaWorkerRef.current.terminate(); evaWorkerRef.current = null }
+    }
+  }, [activeTf]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Filter out leverages that cause liquidations — run calcEvaTrades at each leverage level
   const noLiqLeverages = useMemo(() => {
@@ -1830,122 +1904,193 @@ function EvaStatsPanel({ symbol, klines, onClose, onAddToTrendBot, trendBotPairs
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// NovaGauge — semicircle gauge showing NOVA market conditions
+// NovaGauge — Squeeze Compression Meter
 // ─────────────────────────────────────────────────────────────────────────────
+function formatChopTime(bars, tfMinutes) {
+  const totalMins = bars * tfMinutes
+  const d = Math.floor(totalMins / 1440)
+  const h = Math.floor((totalMins % 1440) / 60)
+  const m = totalMins % 60
+  const parts = []
+  if (d > 0) parts.push(`${d}d`)
+  if (h > 0) parts.push(`${h}h`)
+  if (m > 0 || parts.length === 0) parts.push(`${m}m`)
+  return parts.join(' ')
+}
+
 function NovaGauge({ klines }) {
+  const [showNovaInfo, setShowNovaInfo] = useState(false)
+
   const conditions = useMemo(() => {
     if (!klines?.k1h) return null
-    return calcNovaConditions(klines.k1h, klines.k3h, klines.k4h)
+    return calcNovaConditions(klines.k1h, klines.k3h, klines.k4h, klines.k15m)
   }, [klines])
 
   if (!conditions) return null
 
-  const { score, rating, rvol, adx } = conditions
+  const { rvol, adx, chopDurationBars = 0 } = conditions
+
+  const CHART_TF       = 15   // 15m bars
+  const MAX_COMP_HOURS = 48   // 100% = 48h of compression
+
+  const totalMins  = chopDurationBars * CHART_TF
+  const totalHours = totalMins / 60
+  const pct        = Math.min((totalHours / MAX_COMP_HOURS) * 100, 100)
+  const timeStr    = formatChopTime(chopDurationBars, CHART_TF)
+
+  const state       = pct >= 76 ? 'coiled' : pct >= 31 ? 'maturing' : 'early'
+  const stateColor  = state === 'coiled' ? '#10b981' : state === 'maturing' ? '#f59e0b' : '#ef4444'
+  const stateLabel  = state === 'coiled' ? 'Maximum Squeeze' : state === 'maturing' ? 'Building Pressure' : 'Low Probability Setup'
+  const stateSub    = state === 'coiled' ? 'System Armed — Breakout Imminent' : state === 'maturing' ? 'Monitoring macro squeeze' : 'Chop forming — Await compression'
 
   // Gauge geometry
-  const W = 160, H = 90
-  const cx = W / 2, cy = H - 8
-  const R = 68, r = 44
-  const ANGLE_START = Math.PI
-  const ANGLE_END   = 0
+  const W = 164, H = 96
+  const cx = W / 2, cy = H - 6
+  const R = 72, r = 47
 
-  const toAngle = (v) => ANGLE_START - (v / 100) * Math.PI
+  const toAngle = (v) => Math.PI - (v / 100) * Math.PI
 
-  const arc = (startAngle, endAngle, outerR, innerR) => {
-    const x1o = cx + outerR * Math.cos(startAngle)
-    const y1o = cy - outerR * Math.sin(startAngle)
-    const x2o = cx + outerR * Math.cos(endAngle)
-    const y2o = cy - outerR * Math.sin(endAngle)
-    const x1i = cx + innerR * Math.cos(startAngle)
-    const y1i = cy - innerR * Math.sin(startAngle)
-    const x2i = cx + innerR * Math.cos(endAngle)
-    const y2i = cy - innerR * Math.sin(endAngle)
-    const laf = Math.abs(endAngle - startAngle) > Math.PI ? 1 : 0
-    return `M ${x1o} ${y1o} A ${outerR} ${outerR} 0 ${laf} 0 ${x2o} ${y2o} L ${x2i} ${y2i} A ${innerR} ${innerR} 0 ${laf} 1 ${x1i} ${y1i} Z`
+  const arcPath = (a1, a2, oR, iR) => {
+    const x1o = cx + oR * Math.cos(a1), y1o = cy - oR * Math.sin(a1)
+    const x2o = cx + oR * Math.cos(a2), y2o = cy - oR * Math.sin(a2)
+    const x1i = cx + iR * Math.cos(a1), y1i = cy - iR * Math.sin(a1)
+    const x2i = cx + iR * Math.cos(a2), y2i = cy - iR * Math.sin(a2)
+    const laf = Math.abs(a2 - a1) > Math.PI ? 1 : 0
+    return `M ${x1o} ${y1o} A ${oR} ${oR} 0 ${laf} 0 ${x2o} ${y2o} L ${x2i} ${y2i} A ${iR} ${iR} 0 ${laf} 1 ${x1i} ${y1i} Z`
   }
 
-  const aNotRec   = toAngle(0)
-  const aNeutralS = toAngle(35)
-  const aRecommS  = toAngle(65)
-  const aEnd      = toAngle(100)
-  const needleAngle = toAngle(Math.min(score, 100))
-  const needleLen   = R - 2
-  const nx = cx + needleLen * Math.cos(needleAngle)
-  const ny = cy - needleLen * Math.sin(needleAngle)
+  const aZ1 = toAngle(30)
+  const aZ2 = toAngle(75)
+  const aE  = toAngle(100)
+  const nA  = toAngle(Math.min(pct, 100))
+  const nx  = cx + (R - 4) * Math.cos(nA)
+  const ny  = cy - (R - 4) * Math.sin(nA)
 
-  const ratingColor    = rating === 'recommended' ? '#22c55e' : rating === 'neutral' ? '#f59e0b' : '#ef4444'
-  const ratingLabel    = rating === 'recommended' ? 'Execution Approved' : rating === 'neutral' ? 'Standby Mode' : 'Execution Blocked'
-  const ratingSubLabel = rating === 'recommended' ? 'All systems go' : rating === 'neutral' ? 'Building momentum' : 'Await confirmation'
-
-  const rvolOk    = rvol >= 1.5
-  const rvolClose = rvol >= 1.0 && rvol < 1.5
-  const rvolColor = rvolOk ? '#22c55e' : rvolClose ? '#f59e0b' : '#ef4444'
-  const rvolLabel = `${rvol}×`
-
-  const adxOk    = adx >= 20
-  const adxClose = adx >= 15 && adx < 20
-  const adxColor = adxOk ? '#22c55e' : adxClose ? '#f59e0b' : '#ef4444'
+  const rvolColor = rvol >= 1.5 ? '#10b981' : '#ef4444'
+  const adxColor  = adx  >= 30  ? '#10b981' : '#f59e0b'
 
   return (
     <div className="px-3 py-3 border-b border-[#1a1a1a]">
-      <div className="flex items-center justify-between mb-2">
-        <p className="text-[9px] uppercase tracking-wider text-[#333] font-bold">Conditions Meter</p>
-        <p className="text-[8px] text-[#2a2a2a] italic">For reference only, future conditions may vary.</p>
+      {/* Info modal */}
+      {showNovaInfo && (
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/75" onClick={() => setShowNovaInfo(false)}>
+          <div className="relative w-[92vw] max-w-md bg-[#0e0e0e] border border-[#ef444433] rounded-2xl p-5 shadow-2xl mx-4" onClick={e => e.stopPropagation()}>
+            <button className="absolute top-3 right-3 text-[#555] hover:text-white text-sm" onClick={() => setShowNovaInfo(false)}>✕</button>
+            <p className="text-[11px] font-bold text-[#ef4444] uppercase tracking-widest mb-4">Squeeze Compression Meter</p>
+            <div className="space-y-3 text-[10px] leading-relaxed text-[#888]">
+              <div>
+                <span className="text-red-400 font-bold">🔴 Low Probability Setup</span>
+                <p className="mt-0.5 text-[#555]">Compression is in early formation. Directional bias is not yet established. Signal entries at this stage carry elevated false-positive risk. Insufficient compression — monitor for continuation.</p>
+              </div>
+              <div>
+                <span className="text-yellow-400 font-bold">🟡 Building Pressure</span>
+                <p className="mt-0.5 text-[#555]">Compression is maturing. Price range is tightening over a significant time window. Not yet at statistical threshold — monitor for continuation of squeeze.</p>
+              </div>
+              <div>
+                <span className="text-emerald-400 font-bold">🟢 Maximum Squeeze</span>
+                <p className="mt-0.5 text-[#555]">Compression has reached the upper boundary of the expected range. Probability of a volatility expansion is elevated.</p>
+              </div>
+              <div className="border-t border-[#1a1a1a] pt-3 space-y-2">
+                <div><span className="text-white font-semibold">RVOL</span><span className="text-[#555]"> — Current volume relative to the 50-bar average. ≥1.5× indicates above-average participation. Below 1.5× suggests low liquidity — breakout confirmation is weaker.</span></div>
+                <div><span className="text-white font-semibold">ADX</span><span className="text-[#555]"> — Measures trend strength post-breakout. Below 30 = trend not yet confirmed. Above 30 = directional move is establishing.</span></div>
+                <div><span className="text-white font-semibold">Squeeze %</span><span className="text-[#555]"> — Where the current compression duration sits relative to the 48h maximum window. 100% = fully mature squeeze.</span></div>
+                <div><span className="text-white font-semibold">Coil Duration</span><span className="text-[#555]"> — The central time metric that tracks exactly how long the pressure has been building.</span></div>
+              </div>
+              <p className="text-[9px] text-[#333] italic border-t border-[#1a1a1a] pt-3">The above metrics are for reference only. They do not guarantee results.</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="flex items-center justify-between mb-1.5">
+        <p className="text-[9px] uppercase tracking-wider text-[#333] font-bold">Squeeze Compression Meter</p>
+        <button onClick={() => setShowNovaInfo(true)}
+          className="text-[10px] font-bold text-[#ef4444] hover:text-red-300 leading-none select-none cursor-pointer bg-[#ef444418] hover:bg-[#ef444430] rounded-full w-4 h-4 flex items-center justify-center transition-colors"
+          title="How this works">i</button>
       </div>
-      <div className="flex items-start gap-3">
-        {/* Gauge SVG */}
+      <div className="flex items-start gap-2">
+
+        {/* Gauge */}
         <div className="flex flex-col items-center flex-shrink-0">
-          <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="overflow-visible">
-            <path d={arc(ANGLE_START, ANGLE_END, R, r)} fill="#1a1a1a" />
-            <path d={arc(aNotRec, aNeutralS, R, r)} fill="#ef444418" />
-            <path d={arc(aNeutralS, aRecommS, R, r)} fill="#f59e0b18" />
-            <path d={arc(aRecommS, aEnd, R, r)} fill="#22c55e18" />
-            <path d={arc(ANGLE_START, needleAngle, R, r)} fill={ratingColor} opacity="0.5" />
-            {[35, 65].map(v => {
-              const a = toAngle(v)
+          <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ overflow: 'visible' }}>
+            {/* Track */}
+            <path d={arcPath(Math.PI, 0, R, r)} fill="#111" />
+            {/* Zone backgrounds */}
+            <path d={arcPath(Math.PI, aZ1, R, r)} fill="#ef444410" />
+            <path d={arcPath(aZ1,    aZ2, R, r)} fill="#f59e0b10" />
+            <path d={arcPath(aZ2,    aE,  R, r)} fill="#10b98110" />
+            {/* Filled progress arc */}
+            <path d={arcPath(Math.PI, nA, R, r)} fill={stateColor} opacity="0.5"
+              style={{ transition: 'all 0.6s ease' }} />
+            {/* Dividers */}
+            {[30, 75].map(v => {
+              const a  = toAngle(v)
               const ox = cx + R * Math.cos(a), oy = cy - R * Math.sin(a)
               const ix = cx + r * Math.cos(a), iy = cy - r * Math.sin(a)
               return <line key={v} x1={ix} y1={iy} x2={ox} y2={oy} stroke="#0a0a0a" strokeWidth="1.5" />
             })}
-            <line x1={cx} y1={cy} x2={nx} y2={ny} stroke={ratingColor} strokeWidth="2" strokeLinecap="round" />
-            <circle cx={cx} cy={cy} r="4" fill={ratingColor} />
-            <circle cx={cx} cy={cy} r="2" fill="#0a0a0a" />
-            <text x={cx} y={cy - 16} textAnchor="middle" fill={ratingColor} fontSize="15" fontWeight="bold" fontFamily="monospace">{score}</text>
-            <text x={cx - R + 3} y={cy + 2} fill="#ef4444" fontSize="6" opacity="0.6">LOW</text>
-            <text x={cx - 7}     y={cy - R + 10} fill="#f59e0b" fontSize="6" opacity="0.6">MED</text>
-            <text x={cx + R - 22} y={cy + 2} fill="#22c55e" fontSize="6" opacity="0.6">HIGH</text>
+            {/* Zone labels */}
+            <text x={cx - R + 1}  y={cy + 4}      fill="#ef4444" fontSize="5.5" opacity="0.45" fontFamily="Inter,sans-serif">LOW</text>
+            <text x={cx - 7}      y={cy - R + 12}  fill="#f59e0b" fontSize="5.5" opacity="0.45" fontFamily="Inter,sans-serif">MED</text>
+            <text x={cx + R - 21} y={cy + 4}      fill="#10b981" fontSize="5.5" opacity="0.45" fontFamily="Inter,sans-serif">HIGH</text>
+            {/* Needle */}
+            <line x1={cx} y1={cy} x2={nx} y2={ny}
+              stroke={stateColor} strokeWidth="2.5" strokeLinecap="round"
+              style={{ transition: 'all 0.6s ease' }} />
+            <circle cx={cx} cy={cy} r="5"   fill={stateColor} />
+            <circle cx={cx} cy={cy} r="2.2" fill="#080808" />
+            {/* Time label */}
+            <text x={cx} y={cy - 15} textAnchor="middle"
+              fill="white" fontSize="13" fontWeight="bold" fontFamily="Inter,sans-serif"
+              style={{ transition: 'all 0.4s ease' }}>{timeStr}</text>
+            <text x={cx} y={cy - 4} textAnchor="middle"
+              fill="#383838" fontSize="5.5" fontFamily="Inter,sans-serif">compression</text>
           </svg>
           <div className="text-center -mt-1">
-            <p className="text-[10px] font-bold leading-tight" style={{ color: ratingColor }}>{ratingLabel}</p>
-            <p className="text-[8px] text-[#444] mt-0.5">{ratingSubLabel}</p>
+            <p className="text-[10px] font-bold leading-tight" style={{ color: stateColor }}>{stateLabel}</p>
+            <p className="text-[8px] mt-0.5" style={{ color: '#383838' }}>{stateSub}</p>
           </div>
         </div>
 
-        {/* Two pillars: RVOL + ADX */}
-        <div className="flex flex-col gap-2 pt-1 flex-1">
+        {/* Right column */}
+        <div className="flex flex-col gap-2 pt-2 flex-1 min-w-0">
           {/* RVOL */}
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-[8px] text-[#333] uppercase font-bold">RVOL <span className="text-[#222] normal-case font-normal">inst. flow</span></p>
-              <p className="text-[9px] font-bold" style={{ color: rvolColor }}>{rvolLabel}</p>
+              <p className="text-[8px] uppercase font-bold" style={{ color: '#2a2a2a' }}>RVOL <span className="normal-case font-normal" style={{ color: '#222' }}>inst. flow</span></p>
+              <p className="text-[11px] font-bold leading-tight" style={{ color: rvolColor }}>{rvol}×</p>
             </div>
             <span className="text-[8px] px-1.5 py-0.5 rounded font-bold"
-              style={{ background: rvolColor + '22', color: rvolColor }}>
-              {rvolOk ? '✓' : rvolClose ? '~' : '✗'}
+              style={{ background: rvolColor + '20', color: rvolColor }}>
+              {rvol >= 1.5 ? '✓' : '✗'}
             </span>
           </div>
+          <div className="border-t border-[#181818]" />
           {/* ADX */}
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-[8px] text-[#333] uppercase font-bold">ADX <span className="text-[#222] normal-case font-normal">trend str.</span></p>
-              <p className="text-[9px] font-bold" style={{ color: adxColor }}>{adx}</p>
+              <p className="text-[8px] uppercase font-bold" style={{ color: '#2a2a2a' }}>ADX <span className="normal-case font-normal" style={{ color: '#222' }}>trend str.</span></p>
+              <p className="text-[11px] font-bold leading-tight" style={{ color: adxColor }}>{adx}</p>
             </div>
             <span className="text-[8px] px-1.5 py-0.5 rounded font-bold"
-              style={{ background: adxColor + '22', color: adxColor }}>
-              {adxOk ? '✓' : adxClose ? '~' : '✗'}
+              style={{ background: adxColor + '20', color: adxColor }}>
+              {adx >= 30 ? '✓' : '~'}
+            </span>
+          </div>
+          <div className="border-t border-[#181818]" />
+          {/* Squeeze % */}
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-[8px] uppercase font-bold" style={{ color: '#2a2a2a' }}>Squeeze <span className="normal-case font-normal" style={{ color: '#222' }}>intensity</span></p>
+              <p className="text-[11px] font-bold leading-tight" style={{ color: stateColor }}>{Math.round(pct)}%</p>
+            </div>
+            <span className="text-[8px] px-1.5 py-0.5 rounded font-bold"
+              style={{ background: stateColor + '20', color: stateColor }}>
+              {state === 'coiled' ? '🔥' : state === 'maturing' ? '⚡' : '—'}
             </span>
           </div>
         </div>
+
       </div>
     </div>
   )
