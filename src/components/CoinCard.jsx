@@ -60,23 +60,28 @@ function CoinLogo({ src, symbol }) {
 export default function CoinCard({ data, rank, onAddToBot, botPairs, onAddToTrendBot, trendBotPairs, onAddToEvaBot, evaBotPairs, onAddToHitrunBot, hitrunBotPairs, t: tProp, mode = 'crypto' }) {
   const t = tProp || Translations.en
   const { ticker, signal: sig, klines, htfVwaps, crossEmas } = data
-  if (!ticker) return null
 
+  // ── Hooks must be called unconditionally (Rules of Hooks) ──────────────────
   const [showInfo, setShowInfo] = useState(false)
   const [showStats, setShowStats] = useState(false)
   const [showEva, setShowEva] = useState(false)
   const [showTest, setShowTest] = useState(false)
   const [showChart, setShowChart] = useState(false)
-  const up = ticker.change24h >= 0
 
-  // ── Coin notes ──────────────────────────────────────────────────────────────
-  const sym = ticker.symbol
+  // sym is used by the noteText initializer — must be null-safe
+  const sym = ticker?.symbol ?? ''
   const [noteText, setNoteText] = useState(() => {
+    if (!sym) return ''
     try { return JSON.parse(localStorage.getItem('coin_notes') || '{}')[sym] || '' } catch { return '' }
   })
   const [noteEditing, setNoteEditing] = useState(false)
   const noteInputRef = useRef(null)
   const notePreEditRef = useRef('')
+
+  // Guard: after all hooks so React never sees a different hook count
+  if (!ticker) return null
+
+  const up = (ticker.change24h ?? 0) >= 0
   const saveNote = (text) => {
     const trimmed = text.trim()
     setNoteText(trimmed)
