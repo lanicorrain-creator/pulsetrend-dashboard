@@ -5,6 +5,7 @@ import CoinCard from './components/CoinCard'
 import SentimentBar from './components/SentimentBar'
 import SearchPanel from './components/SearchPanel'
 import HitRunBot from './components/HitRunBot'
+import MemeScanner from './components/MemeScanner'
 import { ChevronDown } from 'lucide-react'
 import { getTopCoins, getTopCoinsByVolume, getBiggestGainers, getBiggestLosers, getKlines, searchFutures, getTicker } from './services/bybit'
 import { calcSignals, calcVwap, calcEma200, calcRocketRegime, calcTrendDuration, calcPriceActionDuration } from './services/signals'
@@ -156,6 +157,7 @@ function Dashboard() {
   })
   const [hitrunBotActiveTab, setHitrunBotActiveTab] = useState('bybit')
   const [hitrunBotOpen, setHitrunBotOpen] = useState(false)
+  const [memeScannerOpen, setMemeScannerOpen] = useState(false)
   const [lang, setLang] = useState(() => localStorage.getItem('lang') || 'en')
   const t = T[lang]
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'dark')
@@ -751,10 +753,20 @@ function Dashboard() {
               onRemovePair={removeHitrunBotPair}
               onClearPairs={clearHitrunBotPairs}
               open={hitrunBotOpen}
-              onToggleOpen={setHitrunBotOpen}
+              onToggleOpen={(next) => {
+                setHitrunBotOpen(next)
+                if (next) setMemeScannerOpen(false)
+              }}
               activeTab={hitrunBotActiveTab}
               onTabChange={setHitrunBotActiveTab}
               t={t}
+            />
+            <MemeScanner
+              open={memeScannerOpen}
+              onToggleOpen={(next) => {
+                setMemeScannerOpen(next)
+                if (next) setHitrunBotOpen(false)
+              }}
             />
             </div>
             {(loading || (sortMode === 'watchlist' && watchlistLoading)) && <div className="w-4 h-4 border-2 border-[#05a70a] border-t-transparent rounded-full spin" />}
