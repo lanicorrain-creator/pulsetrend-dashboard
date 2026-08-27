@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useMemo } from 'react'
+import { useState, useRef, useMemo } from 'react'
 import { TrendingUp, TrendingDown, X, Info } from 'lucide-react'
 import { calcKiteGooseTrades, calcNovaConditions } from '../services/signals'
 import { T as Translations } from '../i18n'
@@ -24,19 +24,6 @@ function fmtDuration(ms) {
   if (h > 0) return `${h}h ${m}m`
   return `${m}m`
 }
-
-function trendStatusMessage(ms, isGreen, t) {
-  if (ms == null) return null
-  const totalMin = ms / 60000
-  const totalHrs = totalMin / 60
-  const accent = isGreen ? 'var(--green)' : 'var(--red)'
-  const accentBg = isGreen ? 'color-mix(in srgb, var(--green) 9%, transparent)' : 'color-mix(in srgb, var(--red) 9%, transparent)'
-  if (totalHrs > 14) return { text: t.trendReversal, color: '#ff9800', bg: '#ff980018' }
-  if (totalHrs >= 1 && totalHrs <= 4) return { text: t.trendStrong, color: accent, bg: accentBg }
-  if (totalMin >= 5 && totalHrs < 1) return { text: t.trendFresh, color: accent, bg: accentBg }
-  return null
-}
-
 
 function CoinLogo({ src, symbol }) {
   const [failed, setFailed] = useState(false)
@@ -114,7 +101,6 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp, mode 
   // Trend duration
   const trendMs = sig?.trendDurationMs
   const trendDur = fmtDuration(trendMs)
-  const trendStatus = trendStatusMessage(trendMs, cGreen === true, t)
 
   // Price action vs 1m EMA200
   const pa = sig?.priceAction
