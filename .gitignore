@@ -25,3 +25,11 @@ dist-ssr
 *.AppImage
 *.exe
 release/
+
+# Local Nxcode workspace/runtime data
+.nxcode-secrets/
+.nxcode/
+.claude-data/
+.codex-data/
+.dev_server_info
+.dev_server_port
