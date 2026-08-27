@@ -274,19 +274,6 @@ export const T = {
     connectBtn: 'Connect',
     skipPublicData: 'Skip — Use Public Data',
 
-    // BetaGate
-    betaAccess: 'Beta Access',
-    betaCode: 'Beta Code',
-    betaCodeInstr: 'Enter your access code to continue. Codes are valid for 3 months.',
-    betaPlaceholder: 'PULSE-XXXX-XX',
-    accessGranted: 'Access granted — loading...',
-    unlocking: 'Unlocking...',
-    enterBeta: 'Enter Beta',
-    betaNoCode: 'Don\'t have a code? Contact us to get access.',
-    betaExpiry: 'Licence keys are valid for 3 months from issue date',
-    invalidCode: 'Invalid code',
-    codeExpired: 'This code has expired',
-
     // SearchPanel
     searchFuturesPairs: 'Search Futures Pairs',
     searchPlaceholder: 'Search symbol e.g. BTC, ETH, SOL...',
@@ -830,19 +817,6 @@ export const T = {
     keysStoredNote: 'Ključi so shranjeni samo v lokalni shrambi brskalnika in nikoli niso poslani na noben strežnik razen Bybit.',
     connectBtn: 'Poveži',
     skipPublicData: 'Preskoči — Uporabi javne podatke',
-
-    // BetaGate
-    betaAccess: 'Beta dostop',
-    betaCode: 'Beta koda',
-    betaCodeInstr: 'Vnesite svojo kodo za dostop. Kode potečejo po enem mesecu.',
-    betaPlaceholder: 'PULSE-XXXX-XX',
-    accessGranted: 'Dostop odobren — nalaganje...',
-    unlocking: 'Odklepanje...',
-    enterBeta: 'Vstopi v Beta',
-    betaNoCode: 'Nimate kode? Kontaktirajte nas za dostop.',
-    betaExpiry: 'Licenčni ključi veljajo 3 mesece od datuma izdaje',
-    invalidCode: 'Neveljavna koda',
-    codeExpired: 'Ta koda je potekla',
 
     // SearchPanel
     searchFuturesPairs: 'Iskanje terminskih parov',

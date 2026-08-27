@@ -8,7 +8,6 @@ import MtSiaBot from './components/MtSiaBot'
 import TrendBot from './components/TrendBot'
 import EvaBot from './components/EvaBot'
 import HitRunBot from './components/HitRunBot'
-import BetaGate, { checkBetaAccess } from './components/BetaGate'
 import { ChevronDown } from 'lucide-react'
 import { getTopCoins, getTopCoinsByVolume, getBiggestGainers, getBiggestLosers, getKlines, searchFutures, getTicker } from './services/bybit'
 import * as TD from './services/twelvedata'
@@ -40,12 +39,6 @@ class ErrorBoundary extends Component {
 }
 
 export default function App() {
-  const [betaUnlocked, setBetaUnlocked] = useState(() => checkBetaAccess())
-
-  if (!betaUnlocked) {
-    return <BetaGate onAccessGranted={() => setBetaUnlocked(true)} />
-  }
-
   return <ErrorBoundary><Dashboard /></ErrorBoundary>
 }
 
