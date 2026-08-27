@@ -1,33 +1,14 @@
 import { useEffect, useRef } from 'react'
 import { X } from 'lucide-react'
 
-// Maps our internal symbols to TradingView format
-function toTVSymbol(symbol, mode) {
-  if (mode === 'metatrader') {
-    // Forex: EUR/USD → FX:EURUSD
-    // Metals: XAU/USD → OANDA:XAUUSD
-    // Indices: SPX → SP:SPX, IXIC → NASDAQ:IXIC, DJI → DJ:DJI etc.
-    const indexMap = {
-      SPX: 'SP:SPX', IXIC: 'NASDAQ:IXIC', DJI: 'DJ:DJI',
-      FTSE: 'SPREADEX:FTSE', DAX: 'XETR:DAX', NI225: 'TVC:NI225',
-      CAC40: 'EURONEXT:CAC40', AEX: 'EURONEXT:AEX', IBEX35: 'BME:IBEX35',
-      SMI: 'SIX:SMI', ASX200: 'ASX:XJO', HSI: 'TVC:HSI', VIX: 'CBOE:VIX',
-    }
-    if (indexMap[symbol]) return indexMap[symbol]
-    const clean = symbol.replace('/', '')
-    const metals = ['XAUUSD','XAGUSD','XPTUSD','XPDUSD','XAUEUR','XAUGBP','XAUJPY']
-    if (metals.includes(clean)) return `OANDA:${clean}`
-    return `FX:${clean}`
-  }
-  // Crypto: BTCUSDT → BYBIT:BTCUSDT.P (perpetual)
-  return `BYBIT:${symbol}.P`
-}
+// Maps a Bybit perpetual symbol to TradingView format.
+const toTVSymbol = (symbol) => `BYBIT:${symbol}.P`
 
-export default function TradingViewChart({ symbol, mode, onClose }) {
+export default function TradingViewChart({ symbol, onClose }) {
   const containerRef = useRef(null)
   const widgetRef = useRef(null)
 
-  const tvSymbol = toTVSymbol(symbol, mode)
+  const tvSymbol = toTVSymbol(symbol)
 
   useEffect(() => {
     if (!containerRef.current) return

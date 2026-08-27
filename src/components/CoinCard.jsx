@@ -5,16 +5,9 @@ import { T as Translations } from '../i18n'
 import TradingViewChart from './TradingViewChart'
 
 
-const fmtPrice = (n, mode) => {
-  if (mode === 'metatrader') {
-    // Forex: 4-5 decimals for pairs, 2 for indices/metals > 100
-    if (n >= 100) return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-    if (n >= 1) return n.toFixed(4)
-    return n.toFixed(5)
-  }
-  return n >= 1000 ? n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) :
+const fmtPrice = (n) =>
+  n >= 1000 ? n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) :
     n >= 1 ? n.toFixed(4) : n.toFixed(6)
-}
 
 function fmtDuration(ms) {
   if (ms == null) return null
@@ -44,7 +37,7 @@ function CoinLogo({ src, symbol }) {
   )
 }
 
-export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp, mode = 'crypto' }) {
+export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
   const t = tProp || Translations.en
   const { ticker, signal: sig, klines } = data
 
@@ -141,8 +134,8 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp, mode 
     ? (latestSig.label.includes('LONG') ? 'var(--green)' : latestSig.label.includes('SHORT') ? 'var(--red)' : 'var(--amber)')
     : null
 
-  const coinSymbol = mode !== 'metatrader' ? ticker.symbol.replace('USDT', '').toLowerCase() : null
-  const logoUrl = coinSymbol ? `https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons/32/color/${coinSymbol}.png` : null
+  const coinSymbol = ticker.symbol.replace('USDT', '').toLowerCase()
+  const logoUrl = `https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons/32/color/${coinSymbol}.png`
 
   // Card accent color based on score
   const accentBorderColor = hasRecentSignal
@@ -189,12 +182,8 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp, mode 
               className="font-bold text-white text-base leading-tight hover:text-[#f59e0b] transition-colors text-left"
               title="Open TradingView chart"
             >
-              {mode === 'metatrader'
-                ? (ticker.symbol.includes('/') ? <>{ticker.symbol.split('/')[0]}<span className="text-[#333] font-normal text-xs">/{ticker.symbol.split('/')[1]}</span></> : ticker.symbol)
-                : <>{ticker.symbol.replace('USDT', '')}</>
-              }
+              {ticker.symbol.replace('USDT', '')}
             </button>
-            <p className="text-[#444] text-xs">{mode === 'metatrader' ? t.forexSpot5m : ''}</p>
             {/* Coin note */}
             <div className="flex items-center gap-1 mt-0.5">
               {!noteEditing && (
@@ -257,12 +246,12 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp, mode 
       {showTest && klines && <TestStatsPanel symbol={ticker.symbol} klines={klines} onClose={() => setShowTest(false)} onAddToHitrunBot={onAddToHitrunBot} />}
 
       {/* ── TradingView Chart Modal ── */}
-      {showChart && <TradingViewChart symbol={ticker.symbol} mode={mode} onClose={() => setShowChart(false)} />}
+      {showChart && <TradingViewChart symbol={ticker.symbol} onClose={() => setShowChart(false)} />}
 
       {/* ── Price + Sparkline ── */}
       <div className="mb-4 flex items-end justify-between">
         <div>
-          <p className="text-white font-bold text-2xl">{mode === 'metatrader' ? '' : '$'}{fmtPrice(ticker.price, mode)}</p>
+          <p className="text-white font-bold text-2xl">${fmtPrice(ticker.price)}</p>
           <div className={`flex items-center gap-1 text-sm font-medium ${up ? 'text-[#05a70a]' : 'text-[#ff0000]'}`}>
             {up ? <TrendingUp size={14}/> : <TrendingDown size={14}/>}
             {up ? '+' : ''}{ticker.change24h.toFixed(2)}%

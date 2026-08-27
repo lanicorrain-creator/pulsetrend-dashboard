@@ -197,20 +197,6 @@ export const T = {
     botBnbApiNote: 'Note: Secret is shown once — save it immediately.',
     botKeysNoteBnb: 'Keys are stored in your browser only — never sent to any server except Binance.',
 
-    // Mode toggle
-    cryptoMode: 'Crypto',
-    mtMode: 'Forex/MT',
-    topForex: 'Forex',
-    topMetals: 'Metals',
-    topExotics: 'Exotics',
-    topIndices: 'Indices',
-    forexSpot5m: 'Spot · 5m',
-    tdApiKey: 'Twelve Data API Key',
-    tdApiPrompt: 'Enter your free Twelve Data API key to view forex, metals & indices data.',
-    tdGetKey: 'Get free key at twelvedata.com',
-    tdSave: 'Save Key',
-    mtWatchlist: 'MT Watchlist',
-    addMtSymbolPlaceholder: 'Add symbol… e.g. EUR/USD',
 
 
     // Footer
@@ -225,15 +211,6 @@ export const T = {
     switchToSlovenian: 'Switch to Slovenian',
     switchToEnglish: 'Switch to English',
     checkConnection: 'Check connection or refresh.',
-    pasteApiKey: 'Paste your API key...',
-    growSubRequired: 'Grow Subscription Required',
-    growSubDesc: (jsx) => jsx, // handled inline
-    growSubDescText: 'subscription on Twelve Data is required to access the Forex/MT UI correctly.',
-    noDataReceived: 'No data received',
-    apiKeyInvalid: 'The API key may be invalid or expired. Please re-enter it below.',
-    pasteTdApiKey: 'Paste your Twelve Data API key...',
-    saveRetry: 'Save & Retry',
-    retry: 'Retry',
 
     // ApiKeyModal
     connectBybitTitle: 'Connect Bybit',
@@ -589,20 +566,6 @@ export const T = {
     botBnbApiNote: 'Opomba: Tajni ključ se prikaže samo enkrat — takoj ga shrani.',
     botKeysNoteBnb: 'Ključi so shranjeni samo v tvojem brskalniku — nikoli niso poslani na noben strežnik razen Binance.',
 
-    // Mode toggle
-    cryptoMode: 'Crypto',
-    mtMode: 'Forex/MT',
-    topForex: 'Forex',
-    topMetals: 'Kovine',
-    topExotics: 'Eksotike',
-    topIndices: 'Indeksi',
-    forexSpot5m: 'Spot · 5m',
-    tdApiKey: 'Twelve Data API ključ',
-    tdApiPrompt: 'Vnesite brezplačen Twelve Data API ključ za prikaz forex, kovin in indeksov.',
-    tdGetKey: 'Pridobi brezplačen ključ na twelvedata.com',
-    tdSave: 'Shrani ključ',
-    mtWatchlist: 'MT seznam',
-    addMtSymbolPlaceholder: 'Dodaj simbol… npr. EUR/USD',
 
 
     // Footer
@@ -617,15 +580,6 @@ export const T = {
     switchToSlovenian: 'Preklopi na slovenščino',
     switchToEnglish: 'Preklopi na angleščino',
     checkConnection: 'Preverite povezavo ali osvežite.',
-    pasteApiKey: 'Prilepi API ključ...',
-    growSubRequired: 'Potrebna je naročnina Grow',
-    growSubDesc: (jsx) => jsx,
-    growSubDescText: 'naročnina na Twelve Data je potrebna za pravilno delovanje Forex/MT vmesnika.',
-    noDataReceived: 'Ni prejetih podatkov',
-    apiKeyInvalid: 'API ključ je morda neveljaven ali potekel. Prosimo, ponovno ga vnesite spodaj.',
-    pasteTdApiKey: 'Prilepi Twelve Data API ključ...',
-    saveRetry: 'Shrani in poskusi znova',
-    retry: 'Poskusi znova',
 
     // ApiKeyModal
     connectBybitTitle: 'Poveži Bybit',

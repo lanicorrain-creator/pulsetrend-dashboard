@@ -3,7 +3,7 @@
   "productName": "PulseTrend",
   "private": true,
   "version": "1.0.0",
-  "description": "PulseTrend — Crypto & Forex Trading Dashboard",
+  "description": "PulseTrend — Crypto Trading Dashboard",
   "author": "PulseTrend",
   "type": "module",
   "main": "electron/main.js",
