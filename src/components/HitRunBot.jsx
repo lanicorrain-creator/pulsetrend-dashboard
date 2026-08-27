@@ -61,10 +61,10 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
   const [botView, setBotView] = useState('live')
 
   // ── Tab info tooltips ────────────────────────────────────────────────────────
-  const [evaTabTip, setEvaTabTip] = useState(null)
-  const evaLiveTabRef   = useRef(null)
-  const evaDemoTabRef   = useRef(null)
-  const evaServerTabRef = useRef(null)
+  const [novaTabTip, setNovaTabTip] = useState(null)
+  const novaLiveTabRef   = useRef(null)
+  const novaDemoTabRef   = useRef(null)
+  const novaServerTabRef = useRef(null)
 
   // ── Server Bot connection ────────────────────────────────────────────────────
   // The user can point this at their VPS (e.g. http://178.104.16.12:3004)
@@ -195,7 +195,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
     })
   }, [])
 
-  const [showEvaInfo, setShowEvaInfo] = useState(false)
+  const [showNovaInfo, setShowNovaInfo] = useState(false)
   const [showApiSetup, setShowApiSetup] = useState(false)
   const [apiSetupExchange, setApiSetupExchange] = useState('bybit')
   const [apiKey, setApiKey] = useState('')
@@ -233,8 +233,8 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
     return !!(localStorage.getItem('bybit_key') && localStorage.getItem('bybit_secret'))
   }
 
-  const evaBotPairs = (hitrunBotPairsByExchange || {})[activeTab] || []
-  const pairCount = evaBotPairs.length
+  const novaBotPairs = (hitrunBotPairsByExchange || {})[activeTab] || []
+  const pairCount = novaBotPairs.length
   const MAX_PAIRS = EXCHANGE_MAX_PAIRS[activeTab]
 
   // Demo uses only the Bybit pairs (demo always polls Bybit)
@@ -845,10 +845,10 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
         <div className="fixed top-14 right-[200px] z-50 w-[380px] max-h-[calc(100vh-80px)] bg-[#0d0d0d] border border-[#222] rounded-2xl shadow-2xl flex flex-col overflow-hidden">
 
           {/* NOVA Info Modal */}
-          {showEvaInfo && (
-            <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70" onClick={() => setShowEvaInfo(false)}>
+          {showNovaInfo && (
+            <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70" onClick={() => setShowNovaInfo(false)}>
               <div className="relative w-[90vw] max-w-lg bg-[#111] border border-[#3b82f633] rounded-2xl p-6 shadow-2xl mx-4 max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-                <button onClick={() => setShowEvaInfo(false)} className="absolute top-3 right-4 text-[#555] hover:text-white text-lg leading-none">×</button>
+                <button onClick={() => setShowNovaInfo(false)} className="absolute top-3 right-4 text-[#555] hover:text-white text-lg leading-none">×</button>
                 <div className="flex items-center gap-2 mb-4">
                   <span className="flex items-center justify-center w-7 h-7 rounded-full bg-[#3b82f622] border border-[#3b82f666] text-[#3b82f6] text-[15px] font-black" style={{ fontStyle: 'italic' }}>i</span>
                   <h2 className="text-white font-bold text-sm">⟢ NOVA Bot — How It Works</h2>
@@ -891,7 +891,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
             </div>
             <div className="flex items-center gap-1.5">
               <button
-                onClick={() => setShowEvaInfo(true)}
+                onClick={() => setShowNovaInfo(true)}
                 className="flex items-center justify-center w-5 h-5 rounded-full bg-[#3b82f622] border border-[#3b82f666] hover:bg-[#3b82f644] transition-colors"
                 title="How it works"
               >
@@ -924,8 +924,8 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
               className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-[10px] font-bold uppercase transition-colors border-b-2 ${botView === 'live' ? 'border-[#3b82f6] text-[#3b82f6]' : 'border-transparent text-[#444] hover:text-[#888]'}`}
             >
               <Play size={9} /> {t.botLiveTab}
-              <span ref={evaLiveTabRef} className="text-[#444] text-[9px] cursor-help select-none ml-0.5" style={{ fontStyle: 'normal' }}
-                onMouseEnter={() => setEvaTabTip('live')} onMouseLeave={() => setEvaTabTip(null)}>ⓘ</span>
+              <span ref={novaLiveTabRef} className="text-[#444] text-[9px] cursor-help select-none ml-0.5" style={{ fontStyle: 'normal' }}
+                onMouseEnter={() => setNovaTabTip('live')} onMouseLeave={() => setNovaTabTip(null)}>ⓘ</span>
             </button>
             {/* Demo */}
             <button
@@ -933,8 +933,8 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
               className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-[10px] font-bold uppercase transition-colors border-b-2 ${botView === 'paper' ? 'border-[#f59e0b] text-[#f59e0b]' : 'border-transparent text-[#444] hover:text-[#888]'}`}
             >
               <FlaskConical size={9} /> {t.botDemoTab}
-              <span ref={evaDemoTabRef} className="text-[#444] text-[9px] cursor-help select-none ml-0.5" style={{ fontStyle: 'normal' }}
-                onMouseEnter={() => setEvaTabTip('demo')} onMouseLeave={() => setEvaTabTip(null)}>ⓘ</span>
+              <span ref={novaDemoTabRef} className="text-[#444] text-[9px] cursor-help select-none ml-0.5" style={{ fontStyle: 'normal' }}
+                onMouseEnter={() => setNovaTabTip('demo')} onMouseLeave={() => setNovaTabTip(null)}>ⓘ</span>
             </button>
             {/* VPS */}
             <button
@@ -943,13 +943,13 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
             >
               <Server size={9} /> {t.botVpsTab}
               {serverConnected && <span className="w-1.5 h-1.5 rounded-full bg-[#22d3ee] flex-shrink-0" />}
-              <span ref={evaServerTabRef} className="text-[#444] text-[9px] cursor-help select-none ml-0.5" style={{ fontStyle: 'normal' }}
-                onMouseEnter={() => setEvaTabTip('server')} onMouseLeave={() => setEvaTabTip(null)}>ⓘ</span>
+              <span ref={novaServerTabRef} className="text-[#444] text-[9px] cursor-help select-none ml-0.5" style={{ fontStyle: 'normal' }}
+                onMouseEnter={() => setNovaTabTip('server')} onMouseLeave={() => setNovaTabTip(null)}>ⓘ</span>
             </button>
             {/* Tab tooltips */}
-            {evaTabTip && (() => {
-              const refMap = { live: evaLiveTabRef, demo: evaDemoTabRef, server: evaServerTabRef }
-              const ref = refMap[evaTabTip]
+            {novaTabTip && (() => {
+              const refMap = { live: novaLiveTabRef, demo: novaDemoTabRef, server: novaServerTabRef }
+              const ref = refMap[novaTabTip]
               if (!ref?.current) return null
               const r = ref.current.getBoundingClientRect()
               const tips = {
@@ -962,8 +962,8 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
                   className="fixed z-[9999] w-80 bg-[#111] border border-[#2a2a2a] rounded-lg p-3 shadow-xl pointer-events-none"
                   style={{ top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }}
                 >
-                  {evaTabTip !== 'server' && <p className="text-[#aaa] text-[9px] leading-relaxed">{tips[evaTabTip]}</p>}
-                  {evaTabTip === 'server' && (
+                  {novaTabTip !== 'server' && <p className="text-[#aaa] text-[9px] leading-relaxed">{tips[novaTabTip]}</p>}
+                  {novaTabTip === 'server' && (
                     <div className="space-y-2">
                       <p className="text-white text-[10px] font-bold">{t.vpsTitle}</p>
                       <p className="text-[#aaa] text-[9px] leading-relaxed">{'Run NOVA bot 24/7 on your own VPS server. Trades independently of this browser.'}</p>
@@ -973,10 +973,10 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
                           <p className="text-[#aaa] text-[9px]"><span className="text-white font-bold">{t.vpsStep1}</span> {t.vpsStep1Desc}</p>
                           <p className="text-[#aaa] text-[9px]"><span className="text-white font-bold">{t.vpsStep2}</span> {t.vpsStep2Desc}</p>
                           <p className="text-[#555] text-[9px] font-mono bg-[#0a0a0a] rounded px-2 py-1">curl -fsSL https://deb.nodesource.com/setup_20.x | bash -<br/>apt install -y nodejs</p>
-                          <p className="text-[#aaa] text-[9px]"><span className="text-white font-bold">{t.vpsStep3}</span> {t.vpsSiaStep3Desc('hitrun-bot.js', 'signals-node.js')}</p>
+                          <p className="text-[#aaa] text-[9px]"><span className="text-white font-bold">{t.vpsStep3}</span> {t.vpsBotStep3Desc('hitrun-bot.js', 'signals-node.js')}</p>
                           <p className="text-[#aaa] text-[9px]"><span className="text-white font-bold">{t.vpsStep4}</span> {t.vpsStep4Desc}</p>
                           <p className="text-[#555] text-[9px] font-mono bg-[#0a0a0a] rounded px-2 py-1">node hitrun-bot.js</p>
-                          <p className="text-[#aaa] text-[9px]"><span className="text-white font-bold">{t.vpsStep5}</span> {t.vpsSiaStep5Desc('http://YOUR_IP:3004')}</p>
+                          <p className="text-[#aaa] text-[9px]"><span className="text-white font-bold">{t.vpsStep5}</span> {t.vpsBotStep5Desc('http://YOUR_IP:3004')}</p>
                         </div>
                       </div>
                     </div>
@@ -1204,7 +1204,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
               {/* Active pairs */}
               {!showApiSetup && (
                 <div className="flex-1 overflow-y-auto">
-                  {evaBotPairs.length === 0 ? (
+                  {novaBotPairs.length === 0 ? (
                     <div className="p-6 text-center">
                       <TrendingUp size={24} className="text-[#222] mx-auto mb-2" />
                       <p className="text-[#444] text-xs mb-1">{t.botNoPairsYet}</p>
@@ -1212,7 +1212,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
                     </div>
                   ) : (
                     <div className="divide-y divide-[#111]">
-                      {evaBotPairs.map(pair => {
+                      {novaBotPairs.map(pair => {
                         const pairKey = `${pair.symbol}_${pair.tf}`
                         const state = activePairStates[pairKey] || {}
                         const isExpanded = expanded === pairKey
@@ -1369,7 +1369,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
                   ) : (
                     <button
                       onClick={() => handleStart(activeTab)}
-                      disabled={evaBotPairs.length === 0}
+                      disabled={novaBotPairs.length === 0}
                       className="w-full flex items-center justify-center gap-2 bg-[#3b82f6] hover:bg-[#059669] disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold py-2 rounded-xl transition-all text-xs"
                     >
                       <Play size={12} /> {'Start NOVA'}

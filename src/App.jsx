@@ -4,9 +4,6 @@ import ApiKeyModal from './components/ApiKeyModal'
 import CoinCard from './components/CoinCard'
 import SentimentBar from './components/SentimentBar'
 import SearchPanel from './components/SearchPanel'
-import MtSiaBot from './components/MtSiaBot'
-import TrendBot from './components/TrendBot'
-import EvaBot from './components/EvaBot'
 import HitRunBot from './components/HitRunBot'
 import { ChevronDown } from 'lucide-react'
 import { getTopCoins, getTopCoinsByVolume, getBiggestGainers, getBiggestLosers, getKlines, searchFutures, getTicker } from './services/bybit'
@@ -153,24 +150,6 @@ function Dashboard() {
       fetchLanicor()
     } catch {}
   }
-  const [trendBotPairsByExchange, setTrendBotPairsByExchange] = useState(() => {
-    try {
-      const stored = JSON.parse(localStorage.getItem('trend_bot_pairs_by_exchange') || 'null')
-      if (stored && (stored.bybit || stored.okx || stored.binance)) return stored
-      return { bybit: [], okx: [], binance: [] }
-    } catch { return { bybit: [], okx: [], binance: [] } }
-  })
-  const [trendBotActiveTab, setTrendBotActiveTab] = useState('bybit')
-  const [trendBotOpen, setTrendBotOpen] = useState(false)
-  const [evaBotPairsByExchange, setEvaBotPairsByExchange] = useState(() => {
-    try {
-      const stored = JSON.parse(localStorage.getItem('eva_bot_pairs_by_exchange') || 'null')
-      if (stored && (stored.bybit || stored.okx || stored.binance)) return stored
-      return { bybit: [], okx: [], binance: [] }
-    } catch { return { bybit: [], okx: [], binance: [] } }
-  })
-  const [evaBotActiveTab, setEvaBotActiveTab] = useState('bybit')
-  const [evaBotOpen, setEvaBotOpen] = useState(false)
   const [hitrunBotPairsByExchange, setHitrunBotPairsByExchange] = useState(() => {
     try {
       const stored = JSON.parse(localStorage.getItem('hitrun_bot_pairs_by_exchange') || 'null')
@@ -182,10 +161,6 @@ function Dashboard() {
   const [hitrunBotOpen, setHitrunBotOpen] = useState(false)
   const [lang, setLang] = useState(() => localStorage.getItem('lang') || 'en')
   const t = T[lang]
-  const [mtSiaPairs, setMtSiaPairs] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('mt_sia_pairs') || '[]') } catch { return [] }
-  })
-  const [mtSiaOpen, setMtSiaOpen] = useState(false)
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'dark')
 
   // ── Mode toggle (Crypto / MetaTrader) ───────────────────────────────────
@@ -575,7 +550,7 @@ function Dashboard() {
 
       // 7 API calls: one per interval, each fetching all symbols in batch
       // Grow plan: 5000 candle max per request
-      // 5m:  5000 candles = ~17 days  → SIA backtest depth
+      // 5m:  5000 candles = ~17 days  → strategy history depth
       // 30m: 5000 candles = ~104 days → HTF VWAP alignment for full 5m history
       // 1h:  5000 candles = ~208 days → HTF VWAP alignment
       // 4h:  5000 candles = ~833 days → HTF VWAP alignment
@@ -669,90 +644,6 @@ function Dashboard() {
       setMtError(`API key error: ${e.message}`)
       TD.setApiKey('')  // clear bad key
     }
-  }
-
-  // ── MT SIA pairs ──────────────────────────────────────────────────────────
-  useEffect(() => {
-    localStorage.setItem('mt_sia_pairs', JSON.stringify(mtSiaPairs))
-  }, [mtSiaPairs])
-
-  const addMtSiaPair = (symbol, _tf, _tfLabel, cfg = {}) => {
-    if (mtSiaPairs.some(p => p.symbol === symbol)) return
-    setMtSiaPairs(prev => [...prev.filter(p => p.symbol !== symbol), {
-      symbol, tf: '60', tfLabel: '1h',
-      amount: cfg.amount || null,
-      leverage: cfg.leverage || null,
-    }])
-  }
-
-  const removeMtSiaPair = (pairKey) => {
-    setMtSiaPairs(prev => prev.filter(p => `${p.symbol}_${p.tf}` !== pairKey))
-  }
-
-  const clearMtSiaPairs = () => {
-    setMtSiaPairs([])
-  }
-
-  // ── Trend Bot pairs ────────────────────────────────────────────────────────
-  useEffect(() => {
-    localStorage.setItem('trend_bot_pairs_by_exchange', JSON.stringify(trendBotPairsByExchange))
-  }, [trendBotPairsByExchange])
-
-  const allTrendBotPairs = [
-    ...(trendBotPairsByExchange.bybit || []),
-    ...(trendBotPairsByExchange.okx || []),
-    ...(trendBotPairsByExchange.binance || []),
-  ]
-
-  const addTrendBotPair = (symbol, tf, tfLabel, cfg = {}) => {
-    const ex = trendBotActiveTab
-    setTrendBotPairsByExchange(prev => {
-      const list = prev[ex] || []
-      const entry = { symbol, tf, tfLabel, ...cfg }
-      return { ...prev, [ex]: [...list.filter(p => p.symbol !== symbol), entry] }
-    })
-  }
-
-  const removeTrendBotPair = (exchange, pairKey) => {
-    setTrendBotPairsByExchange(prev => ({
-      ...prev,
-      [exchange]: (prev[exchange] || []).filter(p => `${p.symbol}_${p.tf}` !== pairKey)
-    }))
-  }
-
-  const clearTrendBotPairs = (exchange) => {
-    setTrendBotPairsByExchange(prev => ({ ...prev, [exchange]: [] }))
-  }
-
-  // ── EVA Bot pairs ──────────────────────────────────────────────────────────
-  useEffect(() => {
-    localStorage.setItem('eva_bot_pairs_by_exchange', JSON.stringify(evaBotPairsByExchange))
-  }, [evaBotPairsByExchange])
-
-  const allEvaBotPairs = [
-    ...(evaBotPairsByExchange.bybit || []),
-    ...(evaBotPairsByExchange.okx || []),
-    ...(evaBotPairsByExchange.binance || []),
-  ]
-
-  const addEvaBotPair = (symbol, tf, tfLabel, cfg = {}) => {
-    const ex = evaBotActiveTab
-    setEvaBotPairsByExchange(prev => {
-      const list = prev[ex] || []
-      const entry = { symbol, tf, tfLabel, ...cfg }
-      return { ...prev, [ex]: [...list.filter(p => p.symbol !== symbol), entry] }
-    })
-  }
-
-  const removeEvaBotPair = (exchange, pairKey) => {
-    setEvaBotPairsByExchange(prev => ({
-      ...prev,
-      [exchange]: (prev[exchange] || []).filter(p => `${p.symbol}_${p.tf}` !== pairKey)
-    }))
-  }
-
-  const clearEvaBotPairs = (exchange) => {
-    setEvaBotPairsByExchange(prev => ({ ...prev, [exchange]: [] }))
   }
 
   // ── Hit & Run Bot pairs ─────────────────────────────────────────────────────
@@ -1096,59 +987,18 @@ function Dashboard() {
               title="Risk Disclosure"
             >i</button>
 
-            {/* Bot button — Nova for crypto, EVA for metatrader */}
+            {/* NOVA bot */}
             {mode === 'crypto' && (
-              <>
-                <TrendBot
-                  trendBotPairsByExchange={trendBotPairsByExchange}
-                  onRemovePair={removeTrendBotPair}
-                  onClearPairs={clearTrendBotPairs}
-                  open={trendBotOpen}
-                  onToggleOpen={setTrendBotOpen}
-                  activeTab={trendBotActiveTab}
-                  onTabChange={setTrendBotActiveTab}
-                  t={t}
-                />
-                <EvaBot
-                  evaBotPairsByExchange={evaBotPairsByExchange}
-                  onRemovePair={removeEvaBotPair}
-                  onClearPairs={clearEvaBotPairs}
-                  open={evaBotOpen}
-                  onToggleOpen={setEvaBotOpen}
-                  activeTab={evaBotActiveTab}
-                  onTabChange={setEvaBotActiveTab}
-                  t={t}
-                />
-                <HitRunBot
-                  hitrunBotPairsByExchange={hitrunBotPairsByExchange}
-                  onRemovePair={removeHitrunBotPair}
-                  onClearPairs={clearHitrunBotPairs}
-                  open={hitrunBotOpen}
-                  onToggleOpen={setHitrunBotOpen}
-                  activeTab={hitrunBotActiveTab}
-                  onTabChange={setHitrunBotActiveTab}
-                  t={t}
-                />
-              </>
-            )}
-
-            {mode === 'metatrader' && (
-              <button
-                onClick={() => setMtSiaOpen(o => !o)}
-                className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-sm font-bold transition-all ${
-                  mtSiaOpen
-                    ? 'bg-[#7c3aed22] border-[#7c3aed44] text-[#7c3aed]'
-                    : 'bg-[#141414] border-[#222] text-[#888] hover:border-[#444] hover:text-white'
-                }`}
-              >
-                <span className={`text-base leading-none ${mtSiaOpen ? 'animate-pulse' : ''}`}>👧</span>
-                SIA
-                {mtSiaPairs.length > 0 && (
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${mtSiaOpen ? 'bg-[#7c3aed33] text-[#7c3aed]' : 'bg-[#222] text-[#555]'}`}>
-                    {mtSiaPairs.length}
-                  </span>
-                )}
-              </button>
+              <HitRunBot
+                hitrunBotPairsByExchange={hitrunBotPairsByExchange}
+                onRemovePair={removeHitrunBotPair}
+                onClearPairs={clearHitrunBotPairs}
+                open={hitrunBotOpen}
+                onToggleOpen={setHitrunBotOpen}
+                activeTab={hitrunBotActiveTab}
+                onTabChange={setHitrunBotActiveTab}
+                t={t}
+              />
             )}
             </div>
             {(loading || mtLoading || (sortMode === 'watchlist' && watchlistLoading) || (mtSortMode === 'watchlist' && mtWatchlistLoading)) && <div className="w-4 h-4 border-2 border-[#05a70a] border-t-transparent rounded-full spin" />}
@@ -1249,7 +1099,7 @@ function Dashboard() {
                       if (watchSort === 'name') return (a.ticker?.symbol ?? '').localeCompare(b.ticker?.symbol ?? '')
                       return 0
                     }).map((d) => (
-                      <CoinCard key={d.ticker?.symbol} data={d} rank={null} onAddToTrendBot={addTrendBotPair} trendBotPairs={allTrendBotPairs} onAddToEvaBot={addEvaBotPair} evaBotPairs={allEvaBotPairs} onAddToHitrunBot={addHitrunBotPair} hitrunBotPairs={allHitrunBotPairs} t={t} />
+                      <CoinCard key={d.ticker?.symbol} data={d} rank={null} onAddToHitrunBot={addHitrunBotPair} hitrunBotPairs={allHitrunBotPairs} t={t} />
                     ))}
                   </div>
                 )}
@@ -1270,7 +1120,7 @@ function Dashboard() {
                 {coinData.length > 0 && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                     {coinData.map((d, i) => (
-                      <CoinCard key={d.ticker?.symbol || i} data={d} rank={i + 1} onAddToTrendBot={addTrendBotPair} trendBotPairs={allTrendBotPairs} onAddToEvaBot={addEvaBotPair} evaBotPairs={allEvaBotPairs} onAddToHitrunBot={addHitrunBotPair} hitrunBotPairs={allHitrunBotPairs} t={t} />
+                      <CoinCard key={d.ticker?.symbol || i} data={d} rank={i + 1} onAddToHitrunBot={addHitrunBotPair} hitrunBotPairs={allHitrunBotPairs} t={t} />
                     ))}
                   </div>
                 )}
@@ -1364,7 +1214,7 @@ function Dashboard() {
                 {mtWatchlistData.length > 0 && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                     {mtWatchlistData.map((d) => (
-                      <CoinCard key={d.ticker?.symbol} data={d} rank={null} onAddToTrendBot={addMtSiaPair} trendBotPairs={mtSiaPairs} t={t} mode="metatrader" />
+                      <CoinCard key={d.ticker?.symbol} data={d} rank={null} t={t} mode="metatrader" />
                     ))}
                   </div>
                 )}
@@ -1385,7 +1235,7 @@ function Dashboard() {
                 {mtCoinData.length > 0 && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                     {mtCoinData.map((d, i) => (
-                      <CoinCard key={d.ticker?.symbol || i} data={d} rank={i + 1} onAddToTrendBot={addMtSiaPair} trendBotPairs={mtSiaPairs} t={t} mode="metatrader" />
+                      <CoinCard key={d.ticker?.symbol || i} data={d} rank={i + 1} t={t} mode="metatrader" />
                     ))}
                   </div>
                 )}
@@ -1440,8 +1290,6 @@ function Dashboard() {
         </p>
       </div>
 
-      <MtSiaBot mtSiaPairs={mtSiaPairs} onAddPair={addMtSiaPair} onRemovePair={removeMtSiaPair} onClearPairs={clearMtSiaPairs} open={mtSiaOpen} onToggleOpen={setMtSiaOpen} t={t} />
-
       {showRiskInfo && (
         <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70" onClick={() => setShowRiskInfo(false)}>
           <div className="relative w-[90vw] max-w-lg bg-[#111] border border-[#ff444433] rounded-2xl p-6 shadow-2xl mx-4 max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
@@ -1461,18 +1309,6 @@ function Dashboard() {
                     <ul className="space-y-1 pl-2">
                       <li><span className="text-white font-semibold">Leverage Limits:</span> Do not exceed 5x leverage if positions are left unattended overnight or if you are not actively monitoring the market.</li>
                       <li><span className="text-white font-semibold">Manual Oversight:</span> Whenever possible, prioritize closing positions manually to ensure execution aligns with current market conditions.</li>
-                    </ul>
-                  </div>
-                  <div>
-                    <p className="text-[#7c3aed] font-bold mb-1">👧 SIA</p>
-                    <ul className="space-y-1 pl-2">
-                      <li><span className="text-white font-semibold">Duration & Volatility:</span> SIA may maintain open positions for up to three days. Given the inherent volatility of the cryptocurrency market, exercise caution and ensure your risk tolerance accounts for multi-day price fluctuations.</li>
-                    </ul>
-                  </div>
-                  <div>
-                    <p className="text-[#10b981] font-bold mb-1">👧🏻 EVA</p>
-                    <ul className="space-y-1 pl-2">
-                      <li><span className="text-white font-semibold">Long-Term Stability:</span> When properly optimized with the best settings for a specific asset, EVA is designed to be more resilient over extended periods, making it suitable for a "set and forget" approach.</li>
                     </ul>
                   </div>
                 </div>

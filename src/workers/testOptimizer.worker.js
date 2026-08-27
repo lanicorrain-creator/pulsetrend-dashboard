@@ -2,7 +2,7 @@
 // Grid search optimizer for the Volumatic VIDYA Strategy.
 // Optimizes Take Profit (TP), Stop Loss (SL), AND Leverage
 // on 15m and 30m timeframes simultaneously.
-// Self-contained — no imports (same pattern as evaOptimizer.worker.js).
+// Self-contained — no imports.
 
 function calcVidyaTrades(candles, { tpPct = 1.5, slPct = 0.5 } = {}) {
   if (!candles || candles.length < 60) return []

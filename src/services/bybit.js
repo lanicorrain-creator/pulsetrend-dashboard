@@ -301,7 +301,7 @@ export async function getBiggestLosers(limit = 10) {
   }))
 }
 
-/** Get top N futures tickers sorted by open interest (for broad SIA scanning) */
+/** Get top N futures tickers sorted by open interest (for broad market scanning) */
 export async function getTopFuturesByOI(limit = 50) {
   const result = await get('/v5/market/tickers', { category: 'linear' })
   const tickers = result.list || []
