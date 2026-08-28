@@ -19,14 +19,16 @@ class ErrorBoundary extends Component {
   constructor(props) { super(props); this.state = { error: null } }
   static getDerivedStateFromError(error) { return { error } }
   render() {
+    const language = typeof window !== 'undefined' ? localStorage.getItem('lang') : 'en'
+    const t = T[language] || T.en
     if (this.state.error) {
       return (
         <div style={{ background: 'var(--bg-app)', minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem' }}>
           <div style={{ background: '#1a0000', border: '1px solid #ff000044', borderRadius: '12px', padding: '2rem', maxWidth: '600px', width: '100%' }}>
-            <p style={{ color: '#ff4444', fontWeight: 'bold', marginBottom: '1rem', fontFamily: 'monospace' }}>Runtime Error — click anywhere caused a crash:</p>
+            <p style={{ color: '#ff4444', fontWeight: 'bold', marginBottom: '1rem', fontFamily: 'monospace' }}>{t.runtimeError}</p>
             <pre style={{ color: '#ff8888', fontSize: '12px', whiteSpace: 'pre-wrap', fontFamily: 'monospace', marginBottom: '1rem' }}>{this.state.error?.message}</pre>
             <pre style={{ color: 'var(--text-dim)', fontSize: '10px', whiteSpace: 'pre-wrap', fontFamily: 'monospace', maxHeight: '200px', overflow: 'auto' }}>{this.state.error?.stack}</pre>
-            <button onClick={() => this.setState({ error: null })} style={{ marginTop: '1rem', background: 'var(--bg-inner)', border: '1px solid var(--border-xhi)', color: 'var(--text-main)', padding: '0.5rem 1rem', borderRadius: '8px', cursor: 'pointer' }}>Retry</button>
+            <button onClick={() => this.setState({ error: null })} style={{ marginTop: '1rem', background: 'var(--bg-inner)', border: '1px solid var(--border-xhi)', color: 'var(--text-main)', padding: '0.5rem 1rem', borderRadius: '8px', cursor: 'pointer' }}>{t.retry}</button>
           </div>
         </div>
       )
@@ -551,6 +553,8 @@ function Dashboard() {
             <button
               onClick={fetchAll}
               disabled={loading}
+              title={t.refreshData}
+              aria-label={t.refreshData}
               className="p-2 rounded-xl bg-[#141414] border border-[#222] hover:border-[#444] transition-colors disabled:opacity-50"
             >
               <RefreshCw size={15} className={`text-[#888] ${loading ? 'spin' : ''}`} />
@@ -590,7 +594,7 @@ function Dashboard() {
               <button
                 onClick={handleOpenLanicor}
                 className={`p-2 rounded-xl bg-[#141414] border transition-colors ${lanicorOpen ? 'border-[#f59e0b44] bg-[#f59e0b0a]' : 'border-[#222] hover:border-[#444]'}`}
-                title="Lanicor"
+                title={`${t.announcements} — Lanicor`}
               >
                 <Bell size={15} className={lanicorOpen ? 'text-[#f59e0b]' : 'text-[#888]'} />
                 {lanicorUnread > 0 && (
@@ -612,7 +616,7 @@ function Dashboard() {
                     <div className="flex items-center gap-2">
                       {lanicorAdmin && (
                         <button onClick={() => setLanicorShowAdmin(v => !v)} className={`text-[10px] font-bold px-2 py-0.5 rounded-md transition-colors ${lanicorShowAdmin ? 'bg-[#f59e0b22] text-[#f59e0b]' : 'text-[#333] hover:text-[#888]'}`}>
-                          Admin
+                          {t.admin}
                         </button>
                       )}
                       <button onClick={() => setLanicorOpen(false)} className="text-[#444] hover:text-[#888] transition-colors">

@@ -31,6 +31,7 @@ export default function SignalLog({ signals, t: tProp }) {
         {visible.map((s, i) => {
           const isLong = s.label.includes('LONG')
           const isShort = s.label.includes('SHORT')
+          const displayLabel = isLong ? t.signalLong : isShort ? t.signalShort : t.signalTakeProfit
           const color = isLong ? '#05a70a' : isShort ? '#ff0000' : 'var(--amber)'
           const age = Date.now() - s.time * (s.time < 1e12 ? 1000 : 1)
           const ageMin = Math.floor(age / 60000)
@@ -43,7 +44,7 @@ export default function SignalLog({ signals, t: tProp }) {
                 <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: color }} />
                 <span className="text-white text-xs font-bold w-12">{sym}</span>
                 <span className="text-[10px] font-bold px-1.5 py-0.5 rounded" style={{ color, backgroundColor: color + '18' }}>
-                  {s.label}
+                  {displayLabel}
                 </span>
               </div>
               <div className="flex items-center gap-3">

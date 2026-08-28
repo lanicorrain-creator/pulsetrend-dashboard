@@ -129,15 +129,15 @@ export default function SentimentBar({ coinData, watchlistData, sortMode, btcRoc
             onClick={() => setShowDangerInfo(v => !v)}
             className="absolute -top-2.5 left-1/2 -translate-x-1/2 bg-[#1a1a1a] border border-[#555] text-[#777] hover:text-[#aaa] hover:border-[#777] text-[9px] font-bold uppercase tracking-widest px-2 py-0.5 rounded transition-colors duration-200 cursor-pointer"
           >
-            Danger Zone
+            {t.dangerZone}
           </button>
           {showDangerInfo && (
             <div className="absolute top-4 left-1/2 -translate-x-1/2 z-50 w-72 bg-[#1a1a1a] border border-[#555] rounded-xl p-4 shadow-2xl" onClick={e => e.stopPropagation()}>
-              <button onClick={() => setShowDangerInfo(false)} className="absolute top-2 right-3 text-[#555] hover:text-white text-sm">×</button>
-              <p className="text-[#aaa] text-[10px] font-bold uppercase tracking-wider mb-2">Why Danger Zone?</p>
-              <p className="text-[#777] text-[10px] leading-relaxed">The NYSE opens at 09:30 ET. The two hours before and after the open (07:30–11:30 ET) are historically the most volatile period of the trading day.</p>
-              <p className="text-[#777] text-[10px] leading-relaxed mt-2">Large institutional orders hit the market at open, causing sharp and often unpredictable price swings across crypto and traditional assets. Signals during this window have a higher probability of being false or getting stopped out.</p>
-              <p className="text-[#555] text-[10px] leading-relaxed mt-2 italic">Proceed with caution or wait for the window to pass.</p>
+              <button onClick={() => setShowDangerInfo(false)} title={t.close} className="absolute top-2 right-3 text-[#555] hover:text-white text-sm">×</button>
+              <p className="text-[#aaa] text-[10px] font-bold uppercase tracking-wider mb-2">{t.dangerZoneTitle}</p>
+              <p className="text-[#777] text-[10px] leading-relaxed">{t.dangerZoneDesc1}</p>
+              <p className="text-[#777] text-[10px] leading-relaxed mt-2">{t.dangerZoneDesc2}</p>
+              <p className="text-[#555] text-[10px] leading-relaxed mt-2 italic">{t.dangerZoneCaution}</p>
             </div>
           )}
         </>

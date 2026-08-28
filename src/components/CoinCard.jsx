@@ -180,7 +180,7 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
             <button
               onClick={() => setShowChart(true)}
               className="font-bold text-white text-base leading-tight hover:text-[#f59e0b] transition-colors text-left"
-              title="Open TradingView chart"
+              title={t.openTradingView}
             >
               {ticker.symbol.replace('USDT', '')}
             </button>
@@ -190,7 +190,7 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
                 <button
                   onClick={() => { notePreEditRef.current = noteText; setNoteEditing(true); setTimeout(() => noteInputRef.current?.focus(), 0) }}
                   className="text-[#333] hover:text-[#f59e0b] transition-colors flex-shrink-0"
-                  title={noteText ? 'Edit note' : 'Add note'}
+                  title={noteText ? t.editNote : t.addNote}
                 >
                   <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
@@ -210,7 +210,7 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
                     if (e.key === 'Enter') saveNote(e.target.value)
                     if (e.key === 'Escape') { setNoteText(notePreEditRef.current); setNoteEditing(false) }
                   }}
-                  placeholder="Add a note…"
+                  placeholder={t.addNotePlaceholder}
                   className="text-[9px] text-[#888] bg-[#0d0d0d] border border-[#333] focus:border-[#f59e0b55] rounded px-1.5 py-0.5 outline-none w-36"
                 />
               ) : noteText ? (
@@ -243,10 +243,10 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
       </div>
 
       {/* ── NOVA details ── */}
-      {showTest && klines && <TestStatsPanel symbol={ticker.symbol} klines={klines} onClose={() => setShowTest(false)} onAddToHitrunBot={onAddToHitrunBot} />}
+      {showTest && klines && <TestStatsPanel symbol={ticker.symbol} klines={klines} onClose={() => setShowTest(false)} onAddToHitrunBot={onAddToHitrunBot} t={t} />}
 
       {/* ── TradingView Chart Modal ── */}
-      {showChart && <TradingViewChart symbol={ticker.symbol} onClose={() => setShowChart(false)} />}
+      {showChart && <TradingViewChart symbol={ticker.symbol} onClose={() => setShowChart(false)} t={t} />}
 
       {/* ── Price + Sparkline ── */}
       <div className="mb-4 flex items-end justify-between">
@@ -379,7 +379,7 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
 // ─────────────────────────────────────────────────────────────────────────────
 // TEST — Kite + Golden Goose Combo backtester
 // ─────────────────────────────────────────────────────────────────────────────
-function TestStatsPanel({ symbol, klines, onClose, onAddToHitrunBot }) {
+function TestStatsPanel({ symbol, klines, onClose, onAddToHitrunBot, t }) {
   const [simMode, setSimMode]             = useState('compound')
   const [tradeLeverage, setTradeLeverage] = useState(1)
   const [tradeAmount, setTradeAmount]     = useState('')
@@ -430,31 +430,31 @@ function TestStatsPanel({ symbol, klines, onClose, onAddToHitrunBot }) {
             <div className="flex items-center gap-0.5 bg-[#111] border border-[#222] rounded-md p-0.5">
               <button onClick={() => setSimMode('compound')}
                 className={`px-2 py-0.5 rounded text-[9px] font-bold transition-colors ${simMode === 'compound' ? 'bg-[#1a1a1a] text-[#3b82f6]' : 'text-[#444] hover:text-[#666]'}`}>
-                Compound
+                {t.novaCompound}
               </button>
               <button onClick={() => setSimMode('fixed')}
                 className={`px-2 py-0.5 rounded text-[9px] font-bold transition-colors ${simMode === 'fixed' ? 'bg-[#1a1a1a] text-[#3b82f6]' : 'text-[#444] hover:text-[#666]'}`}>
-                Fixed
+                {t.novaFixed}
               </button>
             </div>
             <span className="text-[#444] text-[9px] font-bold">{tradeLeverage}x</span>
           </div>
           <button onClick={() => setShowTradeConfig(v => !v)}
             className={`text-[8px] font-bold px-2 py-1 rounded-lg border transition-colors ${showTradeConfig ? 'border-[#3b82f6] text-[#111] bg-[#3b82f6]' : 'border-[#3b82f688] text-[#3b82f6] bg-[#3b82f615] hover:bg-[#3b82f6] hover:text-[#111]'}`}>
-            ⚙ Edit
+            ⚙ {t.novaEdit}
           </button>
         </div>
 
         {showTradeConfig && (
           <div className="grid grid-cols-2 gap-2 mb-2 pb-2 border-b border-[#1a1a1a]">
             <div>
-              <p className="text-[#333] text-[8px] uppercase mb-1">Amount ($)</p>
+              <p className="text-[#333] text-[8px] uppercase mb-1">{t.amountLabel}</p>
               <input type="number" min="1" placeholder="1000" value={tradeAmount}
                 onChange={e => setTradeAmount(e.target.value)}
                 className="w-full bg-[#0d0d0d] border border-[#222] focus:border-[#3b82f655] text-white text-[10px] font-bold rounded-md px-2 py-1 outline-none" />
             </div>
             <div>
-              <p className="text-[#333] text-[8px] uppercase mb-1">Leverage</p>
+              <p className="text-[#333] text-[8px] uppercase mb-1">{t.leverageLabel}</p>
               <select value={tradeLeverage} onChange={e => setTradeLeverage(Number(e.target.value))}
                 className="w-full bg-[#0d0d0d] border border-[#222] focus:border-[#3b82f655] text-white text-[10px] font-bold rounded-md px-2 py-1 outline-none cursor-pointer">
                 {ALL_LEVERAGES.map(lv => <option key={lv} value={lv}>{lv}x</option>)}
@@ -478,15 +478,15 @@ function TestStatsPanel({ symbol, klines, onClose, onAddToHitrunBot }) {
             <div className={`rounded-lg px-3 py-2.5 border ${openTrade.type === 'LONG' ? 'bg-[#05a70a0d] border-[#05a70a33]' : 'bg-[#ff00000d] border-[#ff000033]'}`}>
               <div className="flex items-center justify-between mb-1.5">
                 <span className={`text-[10px] font-bold ${openTrade.type === 'LONG' ? 'text-[#05a70a]' : 'text-[#ff4444]'}`}>
-                  {openTrade.type === 'LONG' ? '↑ Long' : '↓ Short'}
+                  {openTrade.type === 'LONG' ? `↑ ${t.novaLong}` : `↓ ${t.novaShort}`}
                 </span>
                 <span className="text-[10px] font-bold tabular-nums" style={{ color: pnlColor }}>
                   {pnl >= 0 ? '+' : ''}{pnl.toFixed(2)}%
                 </span>
               </div>
               <div className="flex items-center gap-3 text-[9px] text-[#555]">
-                <span>Entry <span className="text-[#aaa] font-bold">${openTrade.entry.toFixed(4)}</span></span>
-                <span>Now <span className="text-[#aaa] font-bold">${openTrade.exit.toFixed(4)}</span></span>
+                <span>{t.novaEntry} <span className="text-[#aaa] font-bold">${openTrade.entry.toFixed(4)}</span></span>
+                <span>{t.novaNow} <span className="text-[#aaa] font-bold">${openTrade.exit.toFixed(4)}</span></span>
                 {durationLabel && <span className="ml-auto">{durationLabel}</span>}
               </div>
             </div>
@@ -494,7 +494,7 @@ function TestStatsPanel({ symbol, klines, onClose, onAddToHitrunBot }) {
         })() : (
           <div className="flex items-center gap-2 text-[#333] text-[9px]">
             <span className="w-1.5 h-1.5 rounded-full bg-[#333]" />
-            No open trade — waiting for signal
+            {t.novaNoOpenTrade}
           </div>
         )}
       </div>
@@ -503,7 +503,7 @@ function TestStatsPanel({ symbol, klines, onClose, onAddToHitrunBot }) {
       <div className="px-3 py-4">
         <div className="bg-[#3b82f608] border border-[#3b82f615] rounded-lg px-3 py-3">
           <p className="text-[10px] leading-relaxed text-[#555]">
-            Due to Bybit's limited 1m/3m data history, traditional backtesting will yield inaccurate results. Maximize performance by taking profits manually during active sessions, and deploy the bot as an automated safety net to capture unexpected volatility while offline or asleep. Because this system relies heavily on momentum, it is not recommended for sideways markets. Only deploy the bot when you are anticipating a significant directional move up or down
+            {t.novaDataNotice}
           </p>
         </div>
       </div>
@@ -525,7 +525,7 @@ function TestStatsPanel({ symbol, klines, onClose, onAddToHitrunBot }) {
                 ? 'border-[#3b82f644] text-[#3b82f6] bg-[#3b82f611]'
                 : 'border-[#3b82f644] text-[#3b82f6] bg-[#3b82f611] hover:bg-[#3b82f622]'
             }`}>
-            {addedHitrun ? <>✓ Added to NOVA</> : <>⟢ Add to NOVA — {symbol}</>}
+            {addedHitrun ? <>✓ {t.novaAdded}</> : <>⟢ {t.novaAdd} — {symbol}</>}
           </button>
         </div>
       )}

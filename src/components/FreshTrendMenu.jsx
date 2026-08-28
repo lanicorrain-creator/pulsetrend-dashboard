@@ -64,7 +64,7 @@ export default function FreshTrendMenu({ coinData, onAddToHitrunBot, t }) {
 
                 <span className="min-w-0">
                   <span className="block truncate text-xs font-bold text-white">{symbol.replace('USDT', '')}</span>
-                  <span className="block text-[9px] text-[#444]">USDT Perpetual</span>
+                  <span className="block text-[9px] text-[#444]">{t.usdtPerpetual}</span>
                 </span>
 
                 <span className="flex items-center justify-end gap-2 md:contents">

@@ -1,14 +1,17 @@
 import { useEffect, useRef } from 'react'
 import { X } from 'lucide-react'
+import { T as Translations } from '../i18n'
 
 // Maps a Bybit perpetual symbol to TradingView format.
 const toTVSymbol = (symbol) => `BYBIT:${symbol}.P`
 
-export default function TradingViewChart({ symbol, onClose }) {
+export default function TradingViewChart({ symbol, onClose, t: tProp }) {
+  const t = tProp || Translations.en
   const containerRef = useRef(null)
   const widgetRef = useRef(null)
 
   const tvSymbol = toTVSymbol(symbol)
+  const widgetLocale = t === Translations.sl ? 'sl' : 'en'
 
   useEffect(() => {
     if (!containerRef.current) return
@@ -27,7 +30,7 @@ export default function TradingViewChart({ symbol, onClose }) {
       timezone: 'Etc/UTC',
       theme: isLight ? 'light' : 'dark',
       style: '1',
-      locale: 'en',
+      locale: widgetLocale,
       backgroundColor: isLight ? '#8aa8c4' : '#0d0d0d',
       gridColor: isLight ? '#7094aa' : '#1a1a1a',
       hide_top_toolbar: false,
@@ -50,7 +53,7 @@ export default function TradingViewChart({ symbol, onClose }) {
     return () => {
       if (containerRef.current) containerRef.current.innerHTML = ''
     }
-  }, [tvSymbol])
+  }, [tvSymbol, widgetLocale])
 
   // Close on backdrop click or Escape
   useEffect(() => {
@@ -77,6 +80,8 @@ export default function TradingViewChart({ symbol, onClose }) {
           </div>
           <button
             onClick={onClose}
+            title={t.close}
+            aria-label={t.close}
             className="p-1.5 rounded-lg border border-[#222] text-[#555] hover:text-white hover:border-[#444] transition-colors"
           >
             <X size={14} />
