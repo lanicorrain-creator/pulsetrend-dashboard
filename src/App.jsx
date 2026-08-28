@@ -8,6 +8,7 @@ import HitRunBot from './components/HitRunBot'
 import MemeScanner from './components/MemeScanner'
 import { ChevronDown } from 'lucide-react'
 import { getTopCoins, getTopCoinsByVolume, getBiggestGainers, getBiggestLosers, getKlines, searchFutures, getTicker } from './services/bybit'
+import { scanFreshTrends } from './services/freshTrend'
 import { calcSignals, calcVwap, calcEma200, calcRocketRegime, calcTrendDuration, calcPriceActionDuration } from './services/signals'
 import { T } from './i18n'
 
@@ -45,8 +46,9 @@ function Dashboard() {
   const [lastUpdate, setLastUpdate] = useState(null)
   const [error,      setError]      = useState(null)
   const [connected,  setConnected]  = useState(false)
-  const [sortMode,   setSortMode]   = useState('marketcap') // 'marketcap' | 'volume' | 'gainers' | 'losers' | 'watchlist'
+  const [sortMode,   setSortMode]   = useState('marketcap') // marketcap | volume | gainers | losers | freshtrend | watchlist
   const [dropOpen,   setDropOpen]   = useState(false)
+  const [freshScanProgress, setFreshScanProgress] = useState(null)
   const [showEasterEgg, setShowEasterEgg] = useState(false)
   const [btcRocketState, setBtcRocketState] = useState(0)
   const [watchlist, setWatchlist] = useState(() => {
@@ -80,7 +82,9 @@ function Dashboard() {
         setLanicorUnread(newItems.length)
         setLanicorOpen(true)  // auto-open when new message arrives
       }
-    } catch {}
+    } catch {
+      // Non-critical action; keep the dashboard responsive.
+    }
   }, [])
 
   useEffect(() => {
@@ -134,7 +138,9 @@ function Dashboard() {
         setLanicorMsg('')
         fetchLanicor()
       }
-    } catch {}
+    } catch {
+      // Non-critical action; keep the dashboard responsive.
+    }
     setLanicorSending(false)
   }
 
@@ -146,7 +152,9 @@ function Dashboard() {
         headers: { 'Authorization': `Bearer ${lanicorAdmin}` },
       })
       fetchLanicor()
-    } catch {}
+    } catch {
+      // Non-critical action; keep the dashboard responsive.
+    }
   }
   const [hitrunBotPairsByExchange, setHitrunBotPairsByExchange] = useState(() => {
     try {
@@ -172,6 +180,7 @@ function Dashboard() {
   const prevSignalKeysRef = useRef(new Set())
   const watchSearchRef = useRef(null)
   const intervalRef = useRef(null)
+  const marketFetchIdRef = useRef(0)
   const marketCapDataRef = useRef([])
   const watchIntervalRef = useRef(null)
 
@@ -227,7 +236,9 @@ function Dashboard() {
       else { osc.frequency.value = 660; osc.type = 'triangle' }
       osc.start()
       osc.stop(ctx.currentTime + 0.15)
-    } catch {}
+    } catch {
+      // Non-critical action; keep the dashboard responsive.
+    }
   }, [soundEnabled])
 
   // Detect new signals across all data and update log
@@ -263,12 +274,31 @@ function Dashboard() {
   }, [soundEnabled])
 
   const fetchAll = useCallback(async () => {
-    if (sortMode === 'watchlist') return  // watchlist has its own fetch cycle
+    const fetchId = ++marketFetchIdRef.current
+    if (sortMode === 'watchlist') return  // also invalidates any in-flight market scan
     setLoading(true)
     setError(null)
+
     try {
+      if (sortMode === 'freshtrend') {
+        setCoinData([])
+        setFreshScanProgress({ phase: 'starting', scanned: 0, total: 0, matches: 0, failures: 0 })
+        const freshCards = await scanFreshTrends((progress) => {
+          if (marketFetchIdRef.current === fetchId) setFreshScanProgress(progress)
+        })
+        if (marketFetchIdRef.current !== fetchId) return
+
+        setCoinData(freshCards)
+        detectNewSignals(freshCards)
+        setConnected(true)
+        setLastUpdate(new Date())
+        return
+      }
+
+      setFreshScanProgress(null)
       const fetchMap = { marketcap: getTopCoins, volume: getTopCoinsByVolume, gainers: getBiggestGainers, losers: getBiggestLosers }
       const tickers = await (fetchMap[sortMode] || getTopCoins)(10)
+      if (marketFetchIdRef.current !== fetchId) return
       setConnected(true)
 
       let btcRocket = 0
@@ -344,6 +374,8 @@ function Dashboard() {
         })
       )
 
+      if (marketFetchIdRef.current !== fetchId) return
+
       // If BTC is in the coin list, prefer its already-computed rocket regime
       const btcInList = withSignals.find(d => d.ticker?.symbol === 'BTCUSDT' && d.signal?.rocketRegime != null)
       if (btcInList) btcRocket = btcInList.signal.rocketRegime
@@ -355,18 +387,21 @@ function Dashboard() {
       detectNewSignals(finalData)
       setLastUpdate(new Date())
     } catch (e) {
-      setError(e.message)
-      setConnected(false)
+      if (marketFetchIdRef.current === fetchId) {
+        setError(e.message)
+        setConnected(false)
+      }
     } finally {
-      setLoading(false)
+      if (marketFetchIdRef.current === fetchId) setLoading(false)
     }
-  }, [sortMode])
+  }, [sortMode, detectNewSignals])
 
   useEffect(() => {
     fetchAll()
-    intervalRef.current = setInterval(fetchAll, 60_000)
+    const refreshInterval = sortMode === 'freshtrend' ? 5 * 60_000 : 60_000
+    intervalRef.current = setInterval(fetchAll, refreshInterval)
     return () => clearInterval(intervalRef.current)
-  }, [fetchAll])
+  }, [fetchAll, sortMode])
 
   // ── Watchlist ─────────────────────────────────────────────────────────────
   const fetchCoinSignal = useCallback(async (symbol) => {
@@ -422,7 +457,7 @@ function Dashboard() {
     } finally {
       setWatchlistLoading(false)
     }
-  }, [watchlist, fetchCoinSignal])
+  }, [watchlist, fetchCoinSignal, detectNewSignals])
 
   useEffect(() => {
     fetchWatchlist()
@@ -715,7 +750,7 @@ function Dashboard() {
                   onClick={() => setDropOpen(o => !o)}
                   className="flex items-center gap-2 text-white font-bold text-base bg-[#141414] border border-[#222] hover:border-[#444] rounded-xl px-3 py-2 transition-colors"
                 >
-                  {{ marketcap: t.topByMarketCap, volume: t.topByVolume, gainers: t.biggestGainers, losers: t.biggestLosers, watchlist: t.myWatchlist }[sortMode]}
+                  {{ marketcap: t.topByMarketCap, volume: t.topByVolume, gainers: t.biggestGainers, losers: t.biggestLosers, freshtrend: t.freshTrend, watchlist: t.myWatchlist }[sortMode]}
                   <ChevronDown size={14} className={`text-[#888] transition-transform ${dropOpen ? 'rotate-180' : ''}`} />
                 </button>
                 {dropOpen && (
@@ -725,6 +760,7 @@ function Dashboard() {
                       { key: 'volume',      label: t.topByVolume },
                       { key: 'gainers',     label: t.biggestGainers },
                       { key: 'losers',      label: t.biggestLosers },
+                      { key: 'freshtrend',  label: t.freshTrend },
                       { key: 'watchlist',   label: t.myWatchlist },
                     ].map(opt => (
                       <button
@@ -763,6 +799,43 @@ function Dashboard() {
             </div>
             {(loading || (sortMode === 'watchlist' && watchlistLoading)) && <div className="w-4 h-4 border-2 border-[#05a70a] border-t-transparent rounded-full spin" />}
           </div>
+
+          {sortMode === 'freshtrend' && freshScanProgress && (
+            <div className="mb-4 rounded-xl border border-[#222] bg-[#111] px-4 py-3">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="text-xs font-bold text-white">{t.freshTrend}</p>
+                  <p className="mt-0.5 text-[10px] text-[#666]">{t.freshTrendDescription}</p>
+                </div>
+                <p className="shrink-0 text-[10px] font-semibold text-[#05a70a]">
+                  {freshScanProgress.phase === 'starting'
+                    ? t.freshTrendStarting
+                    : freshScanProgress.phase === 'scanning'
+                      ? t.freshTrendScanning(freshScanProgress.scanned, freshScanProgress.total, freshScanProgress.matches)
+                      : freshScanProgress.phase === 'loading'
+                        ? t.freshTrendLoading(freshScanProgress.loaded, freshScanProgress.matches)
+                        : t.freshTrendComplete(freshScanProgress.total, freshScanProgress.matches)}
+                </p>
+              </div>
+              {freshScanProgress.phase !== 'complete' && (
+                <div className="mt-3 h-1 overflow-hidden rounded-full bg-[#1d1d1d]">
+                  <div
+                    className="h-full rounded-full bg-[#05a70a] transition-[width] duration-300"
+                    style={{
+                      width: `${freshScanProgress.phase === 'loading'
+                        ? (freshScanProgress.matches ? (freshScanProgress.loaded / freshScanProgress.matches) * 100 : 100)
+                        : (freshScanProgress.total ? (freshScanProgress.scanned / freshScanProgress.total) * 100 : 0)}%`,
+                    }}
+                  />
+                </div>
+              )}
+              {(freshScanProgress.failures > 0 || freshScanProgress.cardFailures > 0) && (
+                <p className="mt-2 text-[9px] text-[#a66]">
+                  {t.freshTrendFailures((freshScanProgress.failures || 0) + (freshScanProgress.cardFailures || 0))}
+                </p>
+              )}
+            </div>
+          )}
 
           {sortMode === 'watchlist' ? (
               <>
@@ -880,6 +953,12 @@ function Dashboard() {
                     {coinData.map((d, i) => (
                       <CoinCard key={d.ticker?.symbol || i} data={d} rank={i + 1} onAddToHitrunBot={addHitrunBotPair} hitrunBotPairs={allHitrunBotPairs} t={t} />
                     ))}
+                  </div>
+                )}
+
+                {sortMode === 'freshtrend' && !loading && !error && coinData.length === 0 && freshScanProgress?.phase === 'complete' && (
+                  <div className="rounded-2xl border border-dashed border-[#222] py-10 text-center text-sm text-[#555]">
+                    {t.freshTrendEmpty}
                   </div>
                 )}
               </>

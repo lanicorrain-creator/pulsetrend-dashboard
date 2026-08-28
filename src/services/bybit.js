@@ -195,6 +195,29 @@ const MARKET_CAP_ORDER = [
   'HBARUSDT', 'TONUSDT', 'BCHUSDT', 'UNIUSDT', 'NEARUSDT',
 ]
 
+function normalizeLinearTicker(ticker) {
+  return {
+    symbol:       ticker.symbol,
+    price:        parseFloat(ticker.lastPrice),
+    change24h:    parseFloat(ticker.price24hPcnt) * 100,
+    volume24h:    parseFloat(ticker.turnover24h),
+    high24h:      parseFloat(ticker.highPrice24h),
+    low24h:       parseFloat(ticker.lowPrice24h),
+    openInterest: parseFloat(ticker.openInterest || 0),
+    fundingRate:  parseFloat(ticker.fundingRate || 0) * 100,
+    markPrice:    parseFloat(ticker.markPrice || ticker.lastPrice),
+  }
+}
+
+/** Get every active-looking USDT linear ticker returned by Bybit. */
+export async function getAllLinearTickers() {
+  const result = await get('/v5/market/tickers', { category: 'linear' })
+  return (result.list || [])
+    .filter(ticker => ticker.symbol.endsWith('USDT') && parseFloat(ticker.lastPrice) > 0)
+    .sort((a, b) => parseFloat(b.turnover24h || 0) - parseFloat(a.turnover24h || 0))
+    .map(normalizeLinearTicker)
+}
+
 /** Get top linear perpetual tickers sorted by market cap */
 export async function getTopCoins(limit = 10) {
   const result = await get('/v5/market/tickers', { category: 'linear' })

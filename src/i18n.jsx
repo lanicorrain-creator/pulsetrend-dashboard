@@ -10,6 +10,14 @@ export const T = {
     topByVolume: 'Top 10 by Volume',
     biggestGainers: 'Biggest Gainers',
     biggestLosers: 'Biggest Losers',
+    freshTrend: 'Fresh Trend',
+    freshTrendDescription: 'Scans every Bybit USDT perpetual and shows trends younger than 15 minutes.',
+    freshTrendStarting: 'Loading the Bybit market…',
+    freshTrendScanning: (scanned, total, matches) => `Scanning ${scanned} / ${total} coins · ${matches} fresh so far`,
+    freshTrendLoading: (loaded, matches) => `Preparing coin cards ${loaded} / ${matches}`,
+    freshTrendComplete: (total, matches) => `Scanned ${total} coins · ${matches} fresh trends`,
+    freshTrendFailures: (count) => `${count} symbols could not be scanned`,
+    freshTrendEmpty: 'No trends under 15 minutes were found in the completed scan.',
     myWatchlist: 'My Watchlist',
 
     // Watchlist
@@ -339,6 +347,14 @@ export const T = {
     topByVolume: 'Top 10 po obsegu',
     biggestGainers: 'Največji dobitniki',
     biggestLosers: 'Največji poraženci',
+    freshTrend: 'Svež trend',
+    freshTrendDescription: 'Pregleda vse Bybit USDT perpetual pogodbe in prikaže trende, mlajše od 15 minut.',
+    freshTrendStarting: 'Nalaganje trga Bybit…',
+    freshTrendScanning: (scanned, total, matches) => `Pregledovanje ${scanned} / ${total} kovancev · ${matches} svežih`,
+    freshTrendLoading: (loaded, matches) => `Priprava kartic ${loaded} / ${matches}`,
+    freshTrendComplete: (total, matches) => `Pregledanih ${total} kovancev · ${matches} svežih trendov`,
+    freshTrendFailures: (count) => `${count} simbolov ni bilo mogoče pregledati`,
+    freshTrendEmpty: 'Zaključen pregled ni našel trendov, mlajših od 15 minut.',
     myWatchlist: 'Moj seznam',
 
     // Watchlist
