@@ -1,18 +1,7 @@
 import { useState } from 'react'
-import { ExternalLink, Search, X, Loader2, ShieldAlert, BarChart3 } from 'lucide-react'
-import { searchSolanaPairs, getPulseTrendCandles } from '../services/dexscreener'
-import { calcSignals, calcVwap, calcEma200, calcRocketRegime, calcTrendDuration, calcPriceActionDuration } from '../services/signals'
-
-const MINIMUM_HISTORY = {
-  k1m: 200,
-  k5m: 200,
-  k30m: 12,
-  k1h: 200,
-  k3h: 12,
-  k4h: 12,
-  k8h: 12,
-  k1d: 10,
-}
+import { Activity, BarChart3, ExternalLink, Loader2, Search, ShieldAlert, X } from 'lucide-react'
+import { searchSolanaPairs, getMemeMomentumCandles } from '../services/dexscreener'
+import { buildMemeMomentumAnalysis } from '../services/memeMomentum'
 
 function formatUsd(value, compact = true) {
   if (!Number.isFinite(value)) return '—'
@@ -29,6 +18,7 @@ function formatUsd(value, compact = true) {
 function formatAge(timestamp) {
   if (!timestamp) return 'Unknown age'
   const hours = Math.max(0, (Date.now() - timestamp) / 3_600_000)
+  if (hours < 1) return `${Math.max(1, Math.floor(hours * 60))}m old`
   if (hours < 24) return `${Math.floor(hours)}h old`
   const days = Math.floor(hours / 24)
   if (days < 90) return `${days}d old`
@@ -39,134 +29,151 @@ function compactAddress(address) {
   return address ? `${address.slice(0, 5)}…${address.slice(-5)}` : '—'
 }
 
-function indicatorScore(signal) {
-  if (!signal) return 5
-  let points = 0
-  if (signal.candleGreen === true) points += 2.5
-  else if (signal.candleGreen === false) points -= 2.5
-  if (signal.htfCandleGreen === true) points += 2.5
-  else if (signal.htfCandleGreen === false) points -= 2.5
-  if ((signal.rsiMod ?? 50) > 60) points -= 2.5
-  else points += 2.5
-  const pa = signal.priceAction
-  const paMinutes = pa ? pa.durationMs / 60_000 : 0
-  if (pa?.above && signal.candleGreen === true && paMinutes >= 15) points += 2.5
-  else if (pa && !pa.above && signal.candleGreen === false && paMinutes >= 15) points -= 2.5
-  return Math.round(Math.max(0, Math.min(10, ((points + 10) / 20) * 10)) * 10) / 10
+function formatPercent(value) {
+  if (!Number.isFinite(value)) return '—'
+  return `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`
 }
 
-function buildPulseTrendAnalysis(pair, klines) {
-  const coverage = Object.fromEntries(Object.entries(klines).map(([key, rows]) => [key, rows.length]))
-  const missing = Object.entries(MINIMUM_HISTORY)
-    .filter(([key, minimum]) => (coverage[key] || 0) < minimum)
-    .map(([key, minimum]) => `${key.slice(1)} ${coverage[key] || 0}/${minimum}`)
-
-  if (missing.length) return { pair, klines, coverage, ready: false, missing }
-
-  const htfVwaps = {
-    v30: calcVwap(klines.k30m),
-    v60: calcVwap(klines.k1h),
-    v180: calcVwap(klines.k3h),
-    v240: calcVwap(klines.k4h),
-    v480: calcVwap(klines.k8h),
-    v1440: calcVwap(klines.k1d),
-  }
-  const crossEmas = {
-    ema200_1m: calcEma200(klines.k1m),
-    ema200_5m: calcEma200(klines.k5m),
-  }
-  const signal1h = calcSignals(klines.k1h, '60', htfVwaps)
-  const signal = calcSignals(klines.k5m, '5', htfVwaps, crossEmas, {
-    k30m: klines.k30m,
-    k1h: klines.k1h,
-    k3h: klines.k3h,
-    k4h: klines.k4h,
-  })
-
-  if (!signal) return { pair, klines, coverage, ready: false, missing: ['5m signal history'] }
-
-  signal.symbol = pair.symbol
-  signal.htfBullishStructure = signal1h?.bullishStructure ?? false
-  signal.htfBearishStructure = signal1h?.bearishStructure ?? false
-  signal.htfTrendLabel = signal1h?.trendLabel ?? 'NEUTRAL'
-  signal.htfCandleGreen = signal1h?.candleGreen ?? null
-  signal.htfAboveEma200 = signal1h?.bullTrend ?? null
-  signal.htfRsiMod = signal1h?.rsiMod ?? null
-  signal.rocketRegime = calcRocketRegime(klines)
-  signal.trendDurationMs = calcTrendDuration(klines.k1m, klines.k5m)
-  signal.priceAction = calcPriceActionDuration(klines.k1m)
-
-  return { pair, klines, coverage, ready: true, signal, score: indicatorScore(signal) }
+function directionLabel(direction) {
+  if (direction === 'bullish') return 'BULLISH'
+  if (direction === 'bearish') return 'BEARISH'
+  if (direction === 'mixed') return 'MIXED'
+  return 'UNAVAILABLE'
 }
 
-function Metric({ label, value, color = '#aaa' }) {
+function directionColor(direction) {
+  if (direction === 'bullish') return '#05a70a'
+  if (direction === 'bearish') return '#ff4444'
+  return '#f59e0b'
+}
+
+function Metric({ label, value, detail, color = '#aaa' }) {
   return (
-    <div className="bg-[#0a0a0a] border border-[#1b1b1b] rounded-xl p-2.5">
-      <p className="text-[#444] text-[9px] uppercase tracking-wider mb-1">{label}</p>
+    <div className="rounded-xl border border-[#1b1b1b] bg-[#0a0a0a] p-2.5">
+      <p className="mb-1 text-[9px] uppercase tracking-wider text-[#444]">{label}</p>
       <p className="text-[11px] font-bold" style={{ color }}>{value}</p>
+      {detail && <p className="mt-0.5 text-[8px] text-[#444]">{detail}</p>}
     </div>
   )
 }
 
-function PulseTrendResult({ analysis }) {
-  const { pair, ready, signal, score, coverage, missing } = analysis
-  const trendColor = signal?.candleGreen === true ? '#05a70a' : signal?.candleGreen === false ? '#ff4444' : '#777'
-  const sentimentColor = signal?.htfCandleGreen === true ? '#05a70a' : signal?.htfCandleGreen === false ? '#ff4444' : '#777'
-  const pa = signal?.priceAction
-  const paLabel = pa ? (pa.above ? 'BULLISH' : 'BEARISH') : 'UNAVAILABLE'
-  const paColor = pa ? (pa.above ? '#05a70a' : '#ff4444') : '#777'
-  const scoreColor = score >= 7 ? '#05a70a' : score <= 3 ? '#ff4444' : '#f59e0b'
+function MemeMomentumResult({ analysis }) {
+  const {
+    pair, ready, missing, status, score, trend1m, trend5m, change5m, change1h,
+    volumeImpulse, maxCandleRange, transactions, liquidity, risks, pulseTrend, coverage,
+  } = analysis
+  const buyPressure = transactions.buyPressure == null
+    ? '—'
+    : `${Math.round(transactions.buyPressure * 100)}%`
+  const scoreColor = score >= 65 ? '#05a70a' : score < 40 ? '#ff4444' : '#f59e0b'
 
   return (
-    <div className="border border-[#a855f733] bg-[#a855f708] rounded-2xl p-4 space-y-3">
+    <div className="space-y-3 rounded-2xl border border-[#a855f733] bg-[#a855f708] p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-white font-bold text-sm truncate">{pair.name} <span className="text-[#a855f7]">${pair.symbol}</span></p>
-          <p className="text-[#555] text-[10px]">PulseTrend · Solana · {pair.dexId}</p>
+          <p className="truncate text-sm font-bold text-white">{pair.name} <span className="text-[#a855f7]">${pair.symbol}</span></p>
+          <p className="text-[10px] text-[#555]">Meme Momentum · Solana · {pair.dexId}</p>
         </div>
         <a href={pair.url} target="_blank" rel="noopener noreferrer" className="text-[#777] hover:text-white" title="Open on DEX Screener">
           <ExternalLink size={14} />
         </a>
       </div>
 
-      {!ready ? (
-        <div className="bg-[#f59e0b0d] border border-[#f59e0b33] rounded-xl p-3">
-          <p className="text-[#f59e0b] text-[11px] font-bold mb-1">PulseTrend is warming up</p>
-          <p className="text-[#777] text-[10px] leading-relaxed">
-            This pool does not yet have enough closed candles for the same multi-timeframe calculation used on Bybit.
+      <div className="flex items-center justify-between rounded-xl border border-[#222] bg-[#0a0a0a] px-3 py-2.5">
+        <div>
+          <p className="text-[9px] uppercase tracking-wider text-[#444]">Current assessment</p>
+          <p className="mt-0.5 text-xs font-black" style={{ color: status.color }}>{status.label}</p>
+        </div>
+        <div className="text-right">
+          <p className="text-[9px] uppercase tracking-wider text-[#444]">Momentum score</p>
+          <p className="text-base font-black" style={{ color: scoreColor }}>{score}<span className="text-[9px] text-[#555]">/100</span></p>
+        </div>
+      </div>
+
+      {!ready && (
+        <div className="rounded-xl border border-[#f59e0b33] bg-[#f59e0b0d] p-3">
+          <p className="mb-1 text-[11px] font-bold text-[#f59e0b]">Fast trend is still warming up</p>
+          <p className="text-[10px] leading-relaxed text-[#777]">The EMA20/EMA50 model requires 50 closed 1m and 5m pool candles. Liquidity and transaction risks are still evaluated.</p>
+          <p className="mt-2 text-[9px] text-[#555]">Missing: {missing.join(' · ')}</p>
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-2">
+        <Metric
+          label="1m / 5m fast trend"
+          value={`${directionLabel(trend1m.direction)} / ${directionLabel(trend5m.direction)}`}
+          detail="EMA20 versus EMA50 on closed candles"
+          color={trend1m.direction === trend5m.direction ? directionColor(trend1m.direction) : '#f59e0b'}
+        />
+        <Metric
+          label={`Buy pressure · ${transactions.period}`}
+          value={buyPressure}
+          detail={`${transactions.buys} buys · ${transactions.sells} sells`}
+          color={transactions.buyPressure == null ? '#777' : transactions.buyPressure >= 0.55 ? '#05a70a' : transactions.buyPressure < 0.45 ? '#ff4444' : '#f59e0b'}
+        />
+        <Metric
+          label="Volume impulse"
+          value={volumeImpulse == null ? '—' : `${volumeImpulse.toFixed(2)}×`}
+          detail="Latest 5m average versus prior 20m"
+          color={volumeImpulse == null ? '#777' : volumeImpulse >= 1.5 ? '#05a70a' : volumeImpulse < 0.7 ? '#ff4444' : '#aaa'}
+        />
+        <Metric
+          label="Liquidity quality"
+          value={liquidity.label}
+          detail={formatUsd(liquidity.usd)}
+          color={liquidity.label === 'STRONG' ? '#05a70a' : liquidity.label === 'DANGEROUS' ? '#ff4444' : '#f59e0b'}
+        />
+        <Metric
+          label="Price momentum"
+          value={`5m ${formatPercent(change5m)}`}
+          detail={`1h ${formatPercent(change1h)}`}
+          color={change5m > 0 ? '#05a70a' : change5m < 0 ? '#ff4444' : '#aaa'}
+        />
+        <Metric
+          label="Pool volatility"
+          value={`${maxCandleRange.toFixed(2)}%`}
+          detail="Largest recent 1m candle range"
+          color={maxCandleRange >= 20 ? '#ff4444' : maxCandleRange >= 10 ? '#f59e0b' : '#aaa'}
+        />
+      </div>
+
+      <div className={`rounded-xl border p-3 ${pulseTrend.compatible ? 'border-[#3b82f633] bg-[#3b82f60a]' : 'border-[#222] bg-[#0a0a0a]'}`}>
+        <div className="flex items-center gap-2">
+          <Activity size={12} className={pulseTrend.compatible ? 'text-[#60a5fa]' : 'text-[#555]'} />
+          <p className={`text-[10px] font-bold ${pulseTrend.compatible ? 'text-[#60a5fa]' : 'text-[#666]'}`}>
+            {pulseTrend.compatible ? 'PulseTrend compatible' : 'PulseTrend not applied'}
           </p>
-          <p className="text-[#555] text-[9px] mt-2 break-words">Missing: {missing.join(' · ')}</p>
+        </div>
+        {pulseTrend.compatible ? (
+          <p className="mt-1.5 text-[9px] text-[#777]">
+            Mature-pool confirmation: <span className="font-bold text-[#aaa]">{pulseTrend.trend}</span> trend · <span className="font-bold text-[#aaa]">{pulseTrend.sentiment}</span> 1H · <span className="font-bold text-[#aaa]">{pulseTrend.structure}</span> structure
+          </p>
+        ) : (
+          <p className="mt-1.5 text-[9px] leading-relaxed text-[#555]">
+            Reserved for pools at least 9 days old with sufficient closed 1m, 5m, 1h, and higher-timeframe history.
+          </p>
+        )}
+      </div>
+
+      {risks.length > 0 ? (
+        <div>
+          <p className="mb-1.5 text-[9px] uppercase tracking-wider text-[#555]">Risk flags</p>
+          <div className="flex flex-wrap gap-1.5">
+            {risks.map(risk => (
+              <span key={risk.label} className={`rounded-lg border px-2 py-1 text-[9px] font-bold ${risk.severity === 'critical' ? 'border-[#ff444444] bg-[#ff00000a] text-[#ff6666]' : 'border-[#f59e0b33] bg-[#f59e0b08] text-[#d99a2b]'}`}>
+                {risk.label}
+              </span>
+            ))}
+          </div>
         </div>
       ) : (
-        <>
-          <div className="grid grid-cols-2 gap-2">
-            <Metric label="Current trend" value={signal.candleGreen ? 'GREEN' : 'RED'} color={trendColor} />
-            <Metric label="1H sentiment" value={signal.htfCandleGreen ? 'BULLISH' : 'BEARISH'} color={sentimentColor} />
-            <Metric label="Current status" value={(signal.rsiMod ?? 50) > 60 ? 'OVERBOUGHT' : 'OVERSOLD'} />
-            <Metric label="Price action" value={paLabel} color={paColor} />
-          </div>
-          <div className="flex items-center justify-between bg-[#0a0a0a] border border-[#1b1b1b] rounded-xl px-3 py-2.5">
-            <span className="text-[#555] text-[10px] uppercase tracking-wider">Overall score</span>
-            <span className="font-black text-sm" style={{ color: scoreColor }}>{score}/10</span>
-          </div>
-          {signal.recentSignals?.length > 0 && (
-            <div>
-              <p className="text-[#555] text-[9px] uppercase tracking-wider mb-1.5">Recent PulseTrend signals</p>
-              <div className="flex flex-wrap gap-1.5">
-                {signal.recentSignals.slice(0, 5).map((item, index) => (
-                  <span key={`${item.time}-${index}`} className="px-2 py-1 rounded-lg bg-[#111] border border-[#222] text-[9px] font-bold" style={{ color: item.label.includes('LONG') ? '#05a70a' : item.label.includes('SHORT') ? '#ff4444' : '#f59e0b' }}>
-                    {item.label}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-        </>
+        <p className="rounded-lg border border-[#05a70a22] bg-[#05a70a08] px-2 py-1.5 text-[9px] font-bold text-[#05a70a]">No automatic risk threshold was triggered.</p>
       )}
 
       <div className="flex flex-wrap gap-x-3 gap-y-1 text-[9px] text-[#444]">
-        <span>1m: {coverage.k1m}</span><span>5m: {coverage.k5m}</span><span>1h: {coverage.k1h}</span><span>1d: {coverage.k1d}</span>
+        <span>Closed candles:</span><span>1m {coverage.k1m}</span><span>5m {coverage.k5m}</span><span>1h {coverage.k1h}</span>
       </div>
+      <p className="text-[8px] leading-relaxed text-[#3f3f3f]">This evaluates one DEX liquidity pool. It does not verify token ownership, holder concentration, mint authority, or contract safety.</p>
     </div>
   )
 }
@@ -202,8 +209,8 @@ export default function MemeScanner({ open, onToggleOpen }) {
     setError('')
     setAnalysis(null)
     try {
-      const klines = await getPulseTrendCandles(pair)
-      setAnalysis(buildPulseTrendAnalysis(pair, klines))
+      const klines = await getMemeMomentumCandles(pair)
+      setAnalysis(buildMemeMomentumAnalysis(pair, klines))
     } catch (analysisError) {
       setError(analysisError.message || 'Could not analyze this Solana pool.')
     } finally {
@@ -222,16 +229,16 @@ export default function MemeScanner({ open, onToggleOpen }) {
       </button>
 
       {open && (
-        <div className="fixed top-14 right-4 z-50 w-[min(460px,calc(100vw-24px))] max-h-[calc(100vh-72px)] bg-[#0d0d0d] border border-[#a855f733] rounded-2xl shadow-2xl flex flex-col overflow-hidden">
-          <div className="flex items-center justify-between px-4 py-3 border-b border-[#1f1f1f]">
+        <div className="fixed top-14 right-4 z-50 flex max-h-[calc(100vh-72px)] w-[min(460px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-[#a855f733] bg-[#0d0d0d] shadow-2xl">
+          <div className="flex items-center justify-between border-b border-[#1f1f1f] px-4 py-3">
             <div>
-              <p className="text-white font-bold text-sm">MEME 🤦</p>
-              <p className="text-[#555] text-[9px]">Solana DEX search + PulseTrend analysis</p>
+              <p className="text-sm font-bold text-white">MEME 🤦</p>
+              <p className="text-[9px] text-[#555]">Solana DEX liquidity, activity, and fast momentum</p>
             </div>
             <button onClick={() => onToggleOpen(false)} className="text-[#555] hover:text-white"><X size={15} /></button>
           </div>
 
-          <div className="overflow-y-auto p-4 space-y-4">
+          <div className="space-y-4 overflow-y-auto p-4">
             <form onSubmit={handleSearch} className="flex gap-2">
               <div className="relative flex-1">
                 <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#444]" />
@@ -239,57 +246,57 @@ export default function MemeScanner({ open, onToggleOpen }) {
                   value={query}
                   onChange={event => setQuery(event.target.value)}
                   placeholder="Token name, symbol, or mint address"
-                  className="w-full bg-[#111] border border-[#252525] focus:border-[#a855f766] rounded-xl py-2.5 pl-9 pr-3 text-xs text-white placeholder-[#444] outline-none"
+                  className="w-full rounded-xl border border-[#252525] bg-[#111] py-2.5 pl-9 pr-3 text-xs text-white outline-none placeholder-[#444] focus:border-[#a855f766]"
                 />
               </div>
-              <button disabled={searching || !query.trim()} className="px-4 rounded-xl bg-[#a855f7] hover:bg-[#9333ea] disabled:opacity-40 text-white text-xs font-bold">
+              <button disabled={searching || !query.trim()} className="rounded-xl bg-[#a855f7] px-4 text-xs font-bold text-white hover:bg-[#9333ea] disabled:opacity-40">
                 {searching ? <Loader2 size={14} className="animate-spin" /> : 'Search'}
               </button>
             </form>
 
-            <div className="flex items-start gap-2 bg-[#f59e0b08] border border-[#f59e0b22] rounded-xl p-2.5">
-              <ShieldAlert size={13} className="text-[#f59e0b] flex-shrink-0 mt-0.5" />
-              <p className="text-[#666] text-[9px] leading-relaxed">DEX pairs can have manipulated volume, duplicate symbols, and thin liquidity. PulseTrend analyzes price data; it does not validate token safety.</p>
+            <div className="flex items-start gap-2 rounded-xl border border-[#f59e0b22] bg-[#f59e0b08] p-2.5">
+              <ShieldAlert size={13} className="mt-0.5 flex-shrink-0 text-[#f59e0b]" />
+              <p className="text-[9px] leading-relaxed text-[#666]">Meme Momentum evaluates one DEX pool using price, liquidity, volume, and transaction activity. It does not validate token or contract safety.</p>
             </div>
 
-            {error && <div className="text-[#ff6666] text-[10px] bg-[#ff00000a] border border-[#ff000022] rounded-xl p-3">{error}</div>}
-            {analysis && <PulseTrendResult analysis={analysis} />}
+            {error && <div className="rounded-xl border border-[#ff000022] bg-[#ff00000a] p-3 text-[10px] text-[#ff6666]">{error}</div>}
+            {analysis && <MemeMomentumResult analysis={analysis} />}
 
             {results.length > 0 ? (
               <div className="space-y-2">
-                <p className="text-[#555] text-[9px] uppercase tracking-wider">Best-liquidity Solana pool per token</p>
+                <p className="text-[9px] uppercase tracking-wider text-[#555]">Best-liquidity Solana pool per token</p>
                 {results.map(pair => (
-                  <div key={`${pair.tokenAddress}-${pair.pairAddress}`} className="bg-[#111] border border-[#202020] hover:border-[#333] rounded-xl p-3">
+                  <div key={`${pair.tokenAddress}-${pair.pairAddress}`} className="rounded-xl border border-[#202020] bg-[#111] p-3 hover:border-[#333]">
                     <div className="flex items-start gap-3">
-                      {pair.imageUrl ? <img src={pair.imageUrl} alt="" className="w-9 h-9 rounded-full object-cover bg-[#181818]" /> : <div className="w-9 h-9 rounded-full bg-[#181818] flex items-center justify-center text-[#555] text-xs font-bold">{pair.symbol.slice(0, 2)}</div>}
-                      <div className="flex-1 min-w-0">
+                      {pair.imageUrl ? <img src={pair.imageUrl} alt="" className="h-9 w-9 rounded-full bg-[#181818] object-cover" /> : <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#181818] text-xs font-bold text-[#555]">{pair.symbol.slice(0, 2)}</div>}
+                      <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
-                          <p className="text-white text-xs font-bold truncate">{pair.name} <span className="text-[#a855f7]">${pair.symbol}</span></p>
-                          <span className={`text-[10px] font-bold ${(pair.priceChange.h24 || 0) >= 0 ? 'text-[#05a70a]' : 'text-[#ff4444]'}`}>{(pair.priceChange.h24 || 0) >= 0 ? '+' : ''}{(pair.priceChange.h24 || 0).toFixed(2)}%</span>
+                          <p className="truncate text-xs font-bold text-white">{pair.name} <span className="text-[#a855f7]">${pair.symbol}</span></p>
+                          <span className={`text-[10px] font-bold ${(pair.priceChange.h24 || 0) >= 0 ? 'text-[#05a70a]' : 'text-[#ff4444]'}`}>{formatPercent(pair.priceChange.h24 || 0)}</span>
                         </div>
-                        <p className="text-[#444] text-[9px] mt-0.5">{pair.dexId} · {pair.symbol}/{pair.quoteSymbol} · {formatAge(pair.pairCreatedAt)}</p>
-                        <div className="grid grid-cols-3 gap-2 mt-2">
-                          <div><p className="text-[#3b3b3b] text-[8px]">PRICE</p><p className="text-[#999] text-[9px] font-semibold">{formatUsd(pair.priceUsd, false)}</p></div>
-                          <div><p className="text-[#3b3b3b] text-[8px]">LIQUIDITY</p><p className="text-[#999] text-[9px] font-semibold">{formatUsd(pair.liquidityUsd)}</p></div>
-                          <div><p className="text-[#3b3b3b] text-[8px]">24H VOL</p><p className="text-[#999] text-[9px] font-semibold">{formatUsd(pair.volume.h24)}</p></div>
+                        <p className="mt-0.5 text-[9px] text-[#444]">{pair.dexId} · {pair.symbol}/{pair.quoteSymbol} · {formatAge(pair.pairCreatedAt)}</p>
+                        <div className="mt-2 grid grid-cols-3 gap-2">
+                          <div><p className="text-[8px] text-[#3b3b3b]">PRICE</p><p className="text-[9px] font-semibold text-[#999]">{formatUsd(pair.priceUsd, false)}</p></div>
+                          <div><p className="text-[8px] text-[#3b3b3b]">LIQUIDITY</p><p className="text-[9px] font-semibold text-[#999]">{formatUsd(pair.liquidityUsd)}</p></div>
+                          <div><p className="text-[8px] text-[#3b3b3b]">24H VOL</p><p className="text-[9px] font-semibold text-[#999]">{formatUsd(pair.volume.h24)}</p></div>
                         </div>
-                        <p className="text-[#333] text-[8px] font-mono mt-2" title={pair.tokenAddress}>{compactAddress(pair.tokenAddress)}</p>
+                        <p className="mt-2 font-mono text-[8px] text-[#333]" title={pair.tokenAddress}>{compactAddress(pair.tokenAddress)}</p>
                       </div>
                     </div>
-                    <div className="flex gap-2 mt-3">
-                      <button onClick={() => handleAnalyze(pair)} disabled={analyzingAddress !== null} className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[#a855f711] border border-[#a855f744] text-[#c084fc] hover:bg-[#a855f722] disabled:opacity-40 text-[10px] font-bold">
+                    <div className="mt-3 flex gap-2">
+                      <button onClick={() => handleAnalyze(pair)} disabled={analyzingAddress !== null} className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#a855f744] bg-[#a855f711] py-2 text-[10px] font-bold text-[#c084fc] hover:bg-[#a855f722] disabled:opacity-40">
                         {analyzingAddress === pair.pairAddress ? <Loader2 size={12} className="animate-spin" /> : <BarChart3 size={12} />}
-                        Analyze with PulseTrend
+                        Analyze Meme Momentum
                       </button>
-                      <a href={pair.url} target="_blank" rel="noopener noreferrer" className="flex items-center justify-center px-3 rounded-lg border border-[#252525] text-[#555] hover:text-white hover:border-[#444]" title="DEX Screener"><ExternalLink size={12} /></a>
+                      <a href={pair.url} target="_blank" rel="noopener noreferrer" className="flex items-center justify-center rounded-lg border border-[#252525] px-3 text-[#555] hover:border-[#444] hover:text-white" title="DEX Screener"><ExternalLink size={12} /></a>
                     </div>
                   </div>
                 ))}
               </div>
             ) : !searching && !error && (
-              <div className="text-center py-8">
-                <p className="text-2xl mb-2">🤦</p>
-                <p className="text-[#555] text-xs">Search Solana DEX tokens and apply PulseTrend to their pool candles.</p>
+              <div className="py-8 text-center">
+                <p className="mb-2 text-2xl">🤦</p>
+                <p className="text-xs text-[#555]">Search Solana DEX tokens and analyze pool-native momentum.</p>
               </div>
             )}
           </div>

@@ -1,6 +1,6 @@
 // Public Solana DEX discovery + OHLCV adapter.
 // Pair discovery: DEX Screener public API.
-// Candles: GeckoTerminal public API, normalized to PulseTrend's candle shape.
+// Candles: GeckoTerminal public API, normalized to the dashboard's OHLCV shape.
 
 const DEX_SCREENER_BASE = 'https://api.dexscreener.com'
 const GECKO_TERMINAL_BASE = 'https://api.geckoterminal.com/api/v2'
@@ -153,11 +153,11 @@ export function aggregateCandles(candles, intervalMinutes) {
   return [...buckets.values()].sort((a, b) => a.time - b.time)
 }
 
-export async function getPulseTrendCandles(pair) {
+export async function getMemeMomentumCandles(pair) {
   if (!pair?.pairAddress) throw new Error('Missing Solana pool address')
 
-  // Three provider calls provide every timeframe the current PulseTrend engine
-  // consumes. Larger timeframes are deterministically aggregated client-side.
+  // Three provider calls provide fast momentum candles plus enough higher-timeframe
+  // history for an optional mature-pool PulseTrend confirmation.
   const [k1m, k5m, k1h] = await Promise.all([
     getPoolOhlcv(pair.pairAddress, 'minute', 1, pair.tokenSide),
     getPoolOhlcv(pair.pairAddress, 'minute', 5, pair.tokenSide),
