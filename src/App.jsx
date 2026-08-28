@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef, Component } from 'react'
 import { RefreshCw, WifiOff, Key, Plus, X, Volume2, VolumeX, Sun, Moon, Bell, Megaphone, Trash2 } from 'lucide-react'
 import ApiKeyModal from './components/ApiKeyModal'
 import CoinCard from './components/CoinCard'
+import FreshTrendMenu from './components/FreshTrendMenu'
 import SentimentBar from './components/SentimentBar'
 import SearchPanel from './components/SearchPanel'
 import HitRunBot from './components/HitRunBot'
@@ -948,7 +949,15 @@ function Dashboard() {
                   </div>
                 )}
 
-                {coinData.length > 0 && (
+                {coinData.length > 0 && sortMode === 'freshtrend' && (
+                  <FreshTrendMenu
+                    coinData={coinData}
+                    onAddToHitrunBot={addHitrunBotPair}
+                    t={t}
+                  />
+                )}
+
+                {coinData.length > 0 && sortMode !== 'freshtrend' && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                     {coinData.map((d, i) => (
                       <CoinCard key={d.ticker?.symbol || i} data={d} rank={i + 1} onAddToHitrunBot={addHitrunBotPair} hitrunBotPairs={allHitrunBotPairs} t={t} />

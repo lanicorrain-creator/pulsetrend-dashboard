@@ -18,6 +18,11 @@ export const T = {
     freshTrendComplete: (total, matches) => `Scanned ${total} coins · ${matches} fresh trends`,
     freshTrendFailures: (count) => `${count} symbols could not be scanned`,
     freshTrendEmpty: 'No trends under 15 minutes were found in the completed scan.',
+    freshTrendResults: (count) => `All fresh pairs (${count})`,
+    freshTrendMenuHint: 'Select any pair to open its full CoinCard.',
+    freshTrendPair: 'Pair',
+    freshTrendAge: 'Trend age',
+    freshTrendPrice: 'Price',
     myWatchlist: 'My Watchlist',
 
     // Watchlist
@@ -355,6 +360,11 @@ export const T = {
     freshTrendComplete: (total, matches) => `Pregledanih ${total} kovancev · ${matches} svežih trendov`,
     freshTrendFailures: (count) => `${count} simbolov ni bilo mogoče pregledati`,
     freshTrendEmpty: 'Zaključen pregled ni našel trendov, mlajših od 15 minut.',
+    freshTrendResults: (count) => `Vsi sveži pari (${count})`,
+    freshTrendMenuHint: 'Izberi par za prikaz celotne kartice.',
+    freshTrendPair: 'Par',
+    freshTrendAge: 'Starost trenda',
+    freshTrendPrice: 'Cena',
     myWatchlist: 'Moj seznam',
 
     // Watchlist
