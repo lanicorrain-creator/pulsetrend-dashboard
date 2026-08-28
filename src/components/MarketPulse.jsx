@@ -29,6 +29,10 @@ function formatAge(ms) {
   return minutes < 1 ? '<1m' : `${minutes}m`
 }
 
+function containsScoreLanguage(text) {
+  return /\b(?:scores?|scoring|indicators?)\b|\b\d{1,3}\s*\/\s*100\b|ocen\w*|točk\w*|kazalnik\w*/i.test(text)
+}
+
 function getLocalBriefing(snapshot, t) {
   const leadingBulls = snapshot.bullishRows.slice(0, 3).map(pairName).join(', ') || '—'
   const leadingBears = snapshot.bearishRows.slice(0, 3).map(pairName).join(', ') || '—'
@@ -38,7 +42,7 @@ function getLocalBriefing(snapshot, t) {
   const topLoser = snapshot.topLosers[0]
 
   return [
-    t.marketPulseLocalHeadline(t.marketPulseBiasLabels[snapshot.bias], snapshot.sentimentScore),
+    t.marketPulseLocalHeadline(t.marketPulseBiasLabels[snapshot.bias]),
     t.marketPulseLocalLead(
       snapshot.bullishRows.length,
       snapshot.bearishRows.length,
@@ -67,7 +71,6 @@ function getLocalBriefing(snapshot, t) {
     snapshot.btc
       ? t.marketPulseLocalBtc(
           t.marketPulseBiasLabels[btcDirection],
-          snapshot.btc.overallScore.toFixed(1),
           formatPercent(snapshot.btc.ticker.change24h),
         )
       : '',
@@ -78,31 +81,28 @@ function getLocalBriefing(snapshot, t) {
 function buildPrompt(snapshot, t) {
   const compactRows = rows => rows.slice(0, 5).map(row => ({
     pair: row.ticker.symbol,
-    score: row.overallScore,
     change24h: Number(row.ticker.change24h.toFixed(2)),
   }))
   const fresh = snapshot.freshRows.slice(0, 10).map(row => ({
     pair: row.ticker.symbol,
     direction: row.signal.candleGreen ? 'bullish' : 'bearish',
     ageMinutes: Math.max(0, Math.floor(row.trendDurationMs / 60_000)),
-    score: row.overallScore,
   }))
 
   const facts = {
     measuredAt: new Date(snapshot.generatedAt).toISOString(),
     pairsSuccessfullyScanned: snapshot.successfulPairs,
     failedPairs: snapshot.failures,
-    marketFlowScore0To100: snapshot.sentimentScore,
-    calculatedBias: snapshot.bias,
-    bullishOverallScores: snapshot.bullishRows.length,
-    bearishOverallScores: snapshot.bearishRows.length,
-    neutralOverallScores: snapshot.neutralRows.length,
+    marketCondition: snapshot.bias,
+    bullishPairs: snapshot.bullishRows.length,
+    bearishPairs: snapshot.bearishRows.length,
+    neutralPairs: snapshot.neutralRows.length,
     advancingPairs: snapshot.advancingRows.length,
     decliningPairs: snapshot.decliningRows.length,
     percentOfDirectionalTurnoverInAdvancingPairs: Math.round(snapshot.advancingTurnoverShare * 100),
     freshTrendsUnder15Minutes: fresh,
-    strongestBullishScores: compactRows(snapshot.bullishRows),
-    strongestBearishScores: compactRows(snapshot.bearishRows),
+    bullishStandouts: compactRows(snapshot.bullishRows),
+    bearishStandouts: compactRows(snapshot.bearishRows),
     top24hGainers: compactRows(snapshot.topGainers),
     top24hLosers: compactRows(snapshot.topLosers),
     btc: snapshot.btc ? compactRows([snapshot.btc])[0] : null,
@@ -110,13 +110,15 @@ function buildPrompt(snapshot, t) {
 
   return `You are the PulseTrend Market Flow Desk. Write a concise, engaging current-market wire briefing using ONLY the measured facts below.
 
-This is technical market-flow commentary, not an external news feed. Do not invent headlines, events, catalysts, reasons for price movement, quotes, forecasts, probabilities, or data. Do not say that a move was caused by something. Clearly describe mixed or conflicting evidence. Mention that conditions can change. Do not tell the reader to buy, sell, long, or short.
+This is technical market-flow commentary, not an external news feed. Write for a complete beginner using short sentences and ordinary language. Never mention scores, scoring systems, indicator names, formulas, or unexplained trading jargon. Explain the market as broadly bullish, bearish, or mixed; say whether more pairs are rising or falling; identify fresh moves and notable pairs; and give one simple caution.
+
+Do not invent events, catalysts, reasons for price movement, quotes, forecasts, probabilities, or data. Do not say that a move was caused by something. Clearly describe mixed or conflicting evidence. Mention that conditions can change. Do not tell the reader to buy, sell, long, or short.
 
 Format:
-- Start with one short news-style headline.
-- Follow with two short paragraphs.
-- Finish with a line beginning "On the radar:" (translate that phrase when requested), naming up to four notable pairs and the measured reason each is notable.
-- Keep the complete response between 110 and 160 words.
+- Start with one clear news-style headline.
+- Follow with two short, beginner-friendly paragraphs.
+- Finish with a line beginning "Worth watching:" (translate that phrase when requested), naming up to four notable pairs and the simple measured reason each stands out.
+- Keep the complete response between 90 and 130 words.
 
 ${t.aiLanguageInstruction}
 
@@ -147,8 +149,9 @@ export default function MarketPulse({ t, lang = 'en' }) {
       })
       if (requestIdRef.current !== requestId) return
       const text = response?.text?.trim()
-      setBriefing(text || fallback)
-      setUsedFallback(!text)
+      const acceptedText = text && !containsScoreLanguage(text) ? text : ''
+      setBriefing(acceptedText || fallback)
+      setUsedFallback(!acceptedText)
     } catch {
       if (requestIdRef.current !== requestId) return
       setBriefing(fallback)
@@ -296,10 +299,9 @@ export default function MarketPulse({ t, lang = 'en' }) {
                   <div className="flex flex-col gap-4 rounded-2xl border border-[#222] bg-[#111] p-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <p className="text-[9px] font-bold uppercase tracking-widest text-[#555]">{t.marketPulseCurrentRead}</p>
-                      <div className="mt-1 flex items-baseline gap-2">
-                        <span className="text-2xl font-black" style={{ color: biasColor }}>{snapshot.sentimentScore}</span>
-                        <span className="text-sm font-bold text-white">{t.marketPulseBiasLabels[snapshot.bias]}</span>
-                      </div>
+                      <p className="mt-1 text-xl font-black" style={{ color: biasColor }}>
+                        {t.marketPulseBiasLabels[snapshot.bias]}
+                      </p>
                     </div>
                     <div className="flex items-center gap-2 text-[10px] text-[#555]">
                       <Clock3 size={12} />
@@ -309,8 +311,8 @@ export default function MarketPulse({ t, lang = 'en' }) {
 
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     <Metric icon={<BarChart3 size={13} />} label={t.marketPulseCoverage} value={`${snapshot.successfulPairs}/${snapshot.totalPairs}`} color="#aaa" />
-                    <Metric icon={<TrendingUp size={13} />} label={t.marketPulseBullishScores} value={snapshot.bullishRows.length} color="var(--green)" />
-                    <Metric icon={<TrendingDown size={13} />} label={t.marketPulseBearishScores} value={snapshot.bearishRows.length} color="var(--red)" />
+                    <Metric icon={<TrendingUp size={13} />} label={t.marketPulseBullishPairs} value={snapshot.bullishRows.length} color="var(--green)" />
+                    <Metric icon={<TrendingDown size={13} />} label={t.marketPulseBearishPairs} value={snapshot.bearishRows.length} color="var(--red)" />
                     <Metric icon={<Sparkles size={13} />} label={t.marketPulseFreshTrends} value={snapshot.freshRows.length} color="#f59e0b" />
                   </div>
 
@@ -391,7 +393,7 @@ function LeaderList({ title, rows, bullish = false }) {
             <span className="min-w-0 truncate text-[#bbb]">{index + 1}. {pairName(row)}</span>
             <span className="flex shrink-0 items-center gap-2">
               <span className={row.ticker.change24h >= 0 ? 'text-[var(--green)]' : 'text-[var(--red)]'}>{formatPercent(row.ticker.change24h)}</span>
-              <strong style={{ color }}>{row.overallScore.toFixed(1)}</strong>
+              {bullish ? <TrendingUp size={12} style={{ color }} /> : <TrendingDown size={12} style={{ color }} />}
             </span>
           </div>
         )) : <p className="text-xs text-[#444]">—</p>}
