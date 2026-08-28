@@ -1,9 +1,11 @@
-import { useState, useRef, useMemo } from 'react'
+import { useState, useRef, useMemo, useEffect } from 'react'
 import { TrendingUp, TrendingDown, X, Info } from 'lucide-react'
 import { calcKiteGooseTrades } from '../services/signals'
 import { T as Translations } from '../i18n'
 import TradingViewChart from './TradingViewChart'
 
+
+const PAGE_LOADED_AT = Date.now()
 
 const fmtPrice = (n) =>
   n >= 1000 ? n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) :
@@ -53,8 +55,14 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
     try { return JSON.parse(localStorage.getItem('coin_notes') || '{}')[sym] || '' } catch { return '' }
   })
   const [noteEditing, setNoteEditing] = useState(false)
+  const [currentTime, setCurrentTime] = useState(PAGE_LOADED_AT)
   const noteInputRef = useRef(null)
   const notePreEditRef = useRef('')
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setCurrentTime(Date.now()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
 
   // Guard: after all hooks so React never sees a different hook count
   if (!ticker) return null
@@ -68,7 +76,9 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
       const all = JSON.parse(localStorage.getItem('coin_notes') || '{}')
       if (trimmed) { all[sym] = trimmed } else { delete all[sym] }
       localStorage.setItem('coin_notes', JSON.stringify(all))
-    } catch {}
+    } catch {
+      // Notes are optional when browser storage is unavailable.
+    }
   }
 
 
@@ -128,7 +138,7 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
 
   // Glow when a signal fired within last 5 minutes
   const latestSig = recentSignals[0]
-  const latestAge = latestSig ? Date.now() - latestSig.time * (latestSig.time < 1e12 ? 1000 : 1) : Infinity
+  const latestAge = latestSig ? currentTime - latestSig.time * (latestSig.time < 1e12 ? 1000 : 1) : Infinity
   const hasRecentSignal = latestAge < 5 * 60 * 1000
   const glowColor = hasRecentSignal
     ? (latestSig.label.includes('LONG') ? 'var(--green)' : latestSig.label.includes('SHORT') ? 'var(--red)' : 'var(--amber)')

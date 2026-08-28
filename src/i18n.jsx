@@ -845,7 +845,7 @@ export const T = {
     aiLocalAdvice: 'Trguj v smeri prevladujoče tržne strukture in pred ukrepanjem počakaj na potrjeno zaprtje sveče.',
 
     // ── Shared bot UI ──────────────────────────────────────────────────────
-    botTrendFlip: 'Trend Flip Bot',
+    botTrendFlip: 'Bot za obrat trenda',
     botHowItWorks: 'Kako deluje',
     botNotifSettings: 'Nastavitve obvestil',
     botNotifications: 'Obvestila',
@@ -853,10 +853,10 @@ export const T = {
     botBotToken: 'Žeton bota',
     botChatId: 'ID klepeta',
     botDiscordWebhookLabel: 'Discord Webhook',
-    botTestOk: 'Test uspešno poslan!',
-    botTestFail: 'Test ni uspel — preverite nastavitve',
+    botTestOk: 'Preizkusno sporočilo je bilo uspešno poslano!',
+    botTestFail: 'Preizkus ni uspel — preveri nastavitve',
     botSave: 'Shrani',
-    botTest: 'Test',
+    botTest: 'Preizkusi',
     botConnectApi: 'Poveži API',
     botExchangeApiKeys: 'API ključi borze',
     botExchangeApiDesc: 'Povežite API ključe borze za trgovanje v živo. Ključi so shranjeni lokalno v vašem brskalniku.',
@@ -922,7 +922,7 @@ export const T = {
     botStopDemo: 'Ustavi predstavitev',
     botStartDemo: 'Zaženi predstavitev',
     botDemoEntry: 'vstop',
-    botNotificationTestMessage: 'Testno obvestilo — povezava je uspešna!',
+    botNotificationTestMessage: 'Preizkusno obvestilo — povezava je uspešna!',
     botFlat: 'brez pozicije',
 
     // Sporočila dnevnika bota

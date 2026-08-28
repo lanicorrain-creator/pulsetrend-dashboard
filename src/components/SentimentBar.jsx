@@ -36,7 +36,7 @@ function useNyseDangerZone() {
   return active
 }
 
-export default function SentimentBar({ coinData, watchlistData, sortMode, btcRocket = 0, btcSignal = null, t: tProp }) {
+export default function SentimentBar({ coinData, btcSignal = null, t: tProp }) {
   const t = tProp || Translations.en
   const dangerZone = useNyseDangerZone()
   const [showDangerInfo, setShowDangerInfo] = useState(false)
@@ -119,7 +119,6 @@ export default function SentimentBar({ coinData, watchlistData, sortMode, btcRoc
     isBearishLabel ? 'var(--red)' : 'var(--amber)'
 
   const sentimentLabel = t.overallMarketSentiment
-  const coinCount = sigs.length
 
   return (
     <div className={`bg-[#141414] rounded-2xl p-6 relative transition-all duration-500 ${dangerZone ? 'border border-[#555]' : 'border border-[#222]'}`}>

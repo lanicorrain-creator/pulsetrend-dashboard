@@ -1,6 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { T as Translations } from '../i18n'
+
+const PAGE_LOADED_AT = Date.now()
 
 const fmtPrice = (n) =>
   n >= 1000 ? n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) :
@@ -9,6 +11,13 @@ const fmtPrice = (n) =>
 export default function SignalLog({ signals, t: tProp }) {
   const t = tProp || Translations.en
   const [expanded, setExpanded] = useState(false)
+  const [currentTime, setCurrentTime] = useState(PAGE_LOADED_AT)
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setCurrentTime(Date.now()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
+
   if (!signals || signals.length === 0) return null
 
   const visible = expanded ? signals : signals.slice(0, 5)
@@ -33,7 +42,7 @@ export default function SignalLog({ signals, t: tProp }) {
           const isShort = s.label.includes('SHORT')
           const displayLabel = isLong ? t.signalLong : isShort ? t.signalShort : t.signalTakeProfit
           const color = isLong ? '#05a70a' : isShort ? '#ff0000' : 'var(--amber)'
-          const age = Date.now() - s.time * (s.time < 1e12 ? 1000 : 1)
+          const age = Math.max(0, currentTime - s.time * (s.time < 1e12 ? 1000 : 1))
           const ageMin = Math.floor(age / 60000)
           const ageStr = ageMin < 60 ? t.mAgo(ageMin) : t.hmAgo(Math.floor(ageMin / 60), ageMin % 60)
           const sym = (s.symbol || '').replace('USDT', '')

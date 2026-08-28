@@ -14,9 +14,10 @@ export default function TradingViewChart({ symbol, onClose, t: tProp }) {
   const widgetLocale = t === Translations.sl ? 'sl' : 'en'
 
   useEffect(() => {
-    if (!containerRef.current) return
+    const container = containerRef.current
+    if (!container) return
     // Clean up any previous widget
-    containerRef.current.innerHTML = ''
+    container.innerHTML = ''
 
     const script = document.createElement('script')
     script.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js'
@@ -46,12 +47,12 @@ export default function TradingViewChart({ symbol, onClose, t: tProp }) {
     wrapper.className = 'tradingview-widget-container__widget'
     wrapper.style.height = '100%'
     wrapper.style.width = '100%'
-    containerRef.current.appendChild(wrapper)
-    containerRef.current.appendChild(script)
+    container.appendChild(wrapper)
+    container.appendChild(script)
     widgetRef.current = script
 
     return () => {
-      if (containerRef.current) containerRef.current.innerHTML = ''
+      container.innerHTML = ''
     }
   }, [tvSymbol, widgetLocale])
 

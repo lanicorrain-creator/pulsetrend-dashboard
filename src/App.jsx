@@ -173,7 +173,10 @@ function Dashboard() {
   const t = T[lang]
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'dark')
 
-  useEffect(() => { localStorage.setItem('lang', lang) }, [lang])
+  useEffect(() => {
+    localStorage.setItem('lang', lang)
+    document.documentElement.lang = lang
+  }, [lang])
   useEffect(() => {
     localStorage.setItem('theme', theme)
     document.documentElement.setAttribute('data-theme', theme)

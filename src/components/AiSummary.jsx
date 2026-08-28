@@ -59,8 +59,8 @@ ${t.aiLanguageInstruction}`
         setLoading(false)
         setDone(true)
       }
-    } catch (e) {
-      const fallback = buildLocalSummary(sentiment, coinData)
+    } catch {
+      const fallback = buildLocalSummary(sentiment, coinData, t)
       setText(fallback)
       setLoading(false)
       setDone(true)
