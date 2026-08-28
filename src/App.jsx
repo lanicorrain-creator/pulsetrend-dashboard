@@ -616,7 +616,7 @@ function Dashboard() {
               <button
                 onClick={handleOpenLanicor}
                 className={`p-2 rounded-xl bg-[#141414] border transition-colors ${lanicorOpen ? 'border-[#f59e0b44] bg-[#f59e0b0a]' : 'border-[#222] hover:border-[#444]'}`}
-                title={`${t.announcements} — Lanicor`}
+                title={t.announcements}
               >
                 <Bell size={15} className={lanicorOpen ? 'text-[#f59e0b]' : 'text-[#888]'} />
                 {lanicorUnread > 0 && (
@@ -633,7 +633,7 @@ function Dashboard() {
                   <div className="flex items-center justify-between px-4 py-3 border-b border-[#1a1a1a]">
                     <div className="flex items-center gap-2">
                       <Megaphone size={14} className="text-[#f59e0b]" />
-                      <span className="text-white font-bold text-[13px] select-none cursor-default" onClick={(e) => { if (e.detail === 3) setLanicorShowAdmin(v => !v) }}>Lanicor</span>
+                      <span className="text-white font-bold text-[13px] select-none cursor-default" onClick={(e) => { if (e.detail === 3) setLanicorShowAdmin(v => !v) }}>{t.announcements}</span>
                     </div>
                     <div className="flex items-center gap-2">
                       {lanicorAdmin && (
@@ -685,7 +685,7 @@ function Dashboard() {
                     </div>
                   )}
 
-                  {/* Admin login (hidden, triple-tap the header Lanicor text to reveal) */}
+                  {/* Admin login (hidden, triple-tap the announcements heading to reveal) */}
                   {!lanicorAdmin && lanicorShowAdmin && (
                     <div className="px-3 py-3 border-b border-[#1a1a1a] bg-[#0a0a0a]">
                       <div className="flex gap-2">
