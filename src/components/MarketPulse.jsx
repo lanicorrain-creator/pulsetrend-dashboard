@@ -1,0 +1,401 @@
+import { useCallback, useRef, useState } from 'react'
+import {
+  Activity,
+  AlertTriangle,
+  BarChart3,
+  Clock3,
+  Newspaper,
+  RefreshCw,
+  Sparkles,
+  TrendingDown,
+  TrendingUp,
+  X,
+} from 'lucide-react'
+import { scanMarketSnapshot } from '../services/scoreScan'
+
+function pairName(row) {
+  return row?.ticker?.symbol?.replace('USDT', '') || '—'
+}
+
+function formatPercent(value) {
+  const number = Number(value)
+  if (!Number.isFinite(number)) return '—'
+  return `${number >= 0 ? '+' : ''}${number.toFixed(2)}%`
+}
+
+function formatAge(ms) {
+  if (!Number.isFinite(ms)) return '—'
+  const minutes = Math.max(0, Math.floor(ms / 60_000))
+  return minutes < 1 ? '<1m' : `${minutes}m`
+}
+
+function getLocalBriefing(snapshot, t) {
+  const leadingBulls = snapshot.bullishRows.slice(0, 3).map(pairName).join(', ') || '—'
+  const leadingBears = snapshot.bearishRows.slice(0, 3).map(pairName).join(', ') || '—'
+  const btcDirection = snapshot.btc?.scoreClassification || 'neutral'
+
+  const topGainer = snapshot.topGainers[0]
+  const topLoser = snapshot.topLosers[0]
+
+  return [
+    t.marketPulseLocalHeadline(t.marketPulseBiasLabels[snapshot.bias], snapshot.sentimentScore),
+    t.marketPulseLocalLead(
+      snapshot.bullishRows.length,
+      snapshot.bearishRows.length,
+      snapshot.neutralRows.length,
+      snapshot.successfulPairs,
+    ),
+    t.marketPulseLocalFlow(
+      Math.round(snapshot.advancingTurnoverShare * 100),
+      snapshot.advancingRows.length,
+      snapshot.decliningRows.length,
+    ),
+    t.marketPulseLocalFresh(
+      snapshot.freshRows.length,
+      snapshot.freshBullish.length,
+      snapshot.freshBearish.length,
+    ),
+    t.marketPulseLocalLeaders(leadingBulls, leadingBears),
+    topGainer && topLoser
+      ? t.marketPulseLocalMovers(
+          pairName(topGainer),
+          formatPercent(topGainer.ticker.change24h),
+          pairName(topLoser),
+          formatPercent(topLoser.ticker.change24h),
+        )
+      : '',
+    snapshot.btc
+      ? t.marketPulseLocalBtc(
+          t.marketPulseBiasLabels[btcDirection],
+          snapshot.btc.overallScore.toFixed(1),
+          formatPercent(snapshot.btc.ticker.change24h),
+        )
+      : '',
+    t.marketPulseLocalCaution,
+  ].filter(Boolean).join('\n\n')
+}
+
+function buildPrompt(snapshot, t) {
+  const compactRows = rows => rows.slice(0, 5).map(row => ({
+    pair: row.ticker.symbol,
+    score: row.overallScore,
+    change24h: Number(row.ticker.change24h.toFixed(2)),
+  }))
+  const fresh = snapshot.freshRows.slice(0, 10).map(row => ({
+    pair: row.ticker.symbol,
+    direction: row.signal.candleGreen ? 'bullish' : 'bearish',
+    ageMinutes: Math.max(0, Math.floor(row.trendDurationMs / 60_000)),
+    score: row.overallScore,
+  }))
+
+  const facts = {
+    measuredAt: new Date(snapshot.generatedAt).toISOString(),
+    pairsSuccessfullyScanned: snapshot.successfulPairs,
+    failedPairs: snapshot.failures,
+    marketFlowScore0To100: snapshot.sentimentScore,
+    calculatedBias: snapshot.bias,
+    bullishOverallScores: snapshot.bullishRows.length,
+    bearishOverallScores: snapshot.bearishRows.length,
+    neutralOverallScores: snapshot.neutralRows.length,
+    advancingPairs: snapshot.advancingRows.length,
+    decliningPairs: snapshot.decliningRows.length,
+    percentOfDirectionalTurnoverInAdvancingPairs: Math.round(snapshot.advancingTurnoverShare * 100),
+    freshTrendsUnder15Minutes: fresh,
+    strongestBullishScores: compactRows(snapshot.bullishRows),
+    strongestBearishScores: compactRows(snapshot.bearishRows),
+    top24hGainers: compactRows(snapshot.topGainers),
+    top24hLosers: compactRows(snapshot.topLosers),
+    btc: snapshot.btc ? compactRows([snapshot.btc])[0] : null,
+  }
+
+  return `You are the PulseTrend Market Flow Desk. Write a concise, engaging current-market wire briefing using ONLY the measured facts below.
+
+This is technical market-flow commentary, not an external news feed. Do not invent headlines, events, catalysts, reasons for price movement, quotes, forecasts, probabilities, or data. Do not say that a move was caused by something. Clearly describe mixed or conflicting evidence. Mention that conditions can change. Do not tell the reader to buy, sell, long, or short.
+
+Format:
+- Start with one short news-style headline.
+- Follow with two short paragraphs.
+- Finish with a line beginning "On the radar:" (translate that phrase when requested), naming up to four notable pairs and the measured reason each is notable.
+- Keep the complete response between 110 and 160 words.
+
+${t.aiLanguageInstruction}
+
+MEASURED FACTS:
+${JSON.stringify(facts, null, 2)}`
+}
+
+export default function MarketPulse({ t, lang = 'en' }) {
+  const [open, setOpen] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [progress, setProgress] = useState(null)
+  const [snapshot, setSnapshot] = useState(null)
+  const [briefing, setBriefing] = useState('')
+  const [usedFallback, setUsedFallback] = useState(false)
+  const [error, setError] = useState('')
+  const requestIdRef = useRef(0)
+
+  const generateBriefing = useCallback(async (marketSnapshot, requestId) => {
+    setProgress(previous => ({ ...previous, phase: 'writing' }))
+    const fallback = getLocalBriefing(marketSnapshot, t)
+
+    try {
+      const Nxcode = window.Nxcode
+      if (!Nxcode?.ai?.generate) throw new Error('AI gateway unavailable')
+      const response = await Nxcode.ai.generate({
+        prompt: buildPrompt(marketSnapshot, t),
+        model: 'fast',
+      })
+      if (requestIdRef.current !== requestId) return
+      const text = response?.text?.trim()
+      setBriefing(text || fallback)
+      setUsedFallback(!text)
+    } catch {
+      if (requestIdRef.current !== requestId) return
+      setBriefing(fallback)
+      setUsedFallback(true)
+    }
+  }, [t])
+
+  const loadPulse = useCallback(async (force = false) => {
+    const requestId = ++requestIdRef.current
+    setLoading(true)
+    setError('')
+    setBriefing('')
+    setUsedFallback(false)
+    setProgress({ phase: 'starting', scanned: 0, total: 0 })
+
+    try {
+      const marketSnapshot = await scanMarketSnapshot(
+        nextProgress => {
+          if (requestIdRef.current === requestId) setProgress(nextProgress)
+        },
+        () => requestIdRef.current !== requestId,
+        { force },
+      )
+      if (!marketSnapshot || requestIdRef.current !== requestId) return
+      setSnapshot(marketSnapshot)
+      await generateBriefing(marketSnapshot, requestId)
+    } catch (scanError) {
+      if (requestIdRef.current !== requestId) return
+      setError(scanError?.message || t.marketPulseUnknownError)
+    } finally {
+      if (requestIdRef.current === requestId) setLoading(false)
+    }
+  }, [generateBriefing, t])
+
+  const handleOpen = () => {
+    setOpen(true)
+    if (!snapshot && !loading) loadPulse()
+  }
+
+  const normalizedBias = snapshot?.bias?.toLowerCase() || ''
+  const biasColor = normalizedBias.includes('bullish')
+    ? 'var(--green)'
+    : normalizedBias.includes('bearish')
+      ? 'var(--red)'
+      : 'var(--amber)'
+  const dateLocale = lang === 'sl' ? 'sl-SI' : 'en-GB'
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={handleOpen}
+        className="relative flex items-center gap-1.5 rounded-xl border border-[#2b261c] bg-[#f59e0b0a] px-3 py-1.5 text-xs font-bold text-[#d99a2b] transition-all hover:border-[#f59e0b55] hover:bg-[#f59e0b12] hover:text-[#f5b84b]"
+        title={t.marketPulseButtonTitle}
+      >
+        <Newspaper size={13} />
+        <span>{t.whatsGoingOn}</span>
+        {loading && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#f59e0b]" />}
+      </button>
+
+      {open && (
+        <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm" onClick={() => setOpen(false)}>
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="market-pulse-title"
+            className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[#2a2a2a] bg-[#0b0b0b] shadow-2xl"
+            onClick={event => event.stopPropagation()}
+          >
+            <header className="flex items-start justify-between gap-4 border-b border-[#1d1d1d] px-5 py-4">
+              <div className="flex min-w-0 items-start gap-3">
+                <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#f59e0b33] bg-[#f59e0b12]">
+                  <Newspaper size={17} className="text-[#f59e0b]" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[9px] font-black uppercase tracking-[0.22em] text-[#8a682d]">{t.marketPulseDesk}</p>
+                  <h2 id="market-pulse-title" className="truncate text-base font-bold text-white">{t.marketPulseTitle}</h2>
+                  <p className="mt-0.5 text-[10px] text-[#555]">{t.marketPulseSubtitle}</p>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                {snapshot && (
+                  <button
+                    type="button"
+                    onClick={() => loadPulse(true)}
+                    disabled={loading}
+                    title={t.marketPulseRefresh}
+                    aria-label={t.marketPulseRefresh}
+                    className="rounded-lg border border-[#222] p-2 text-[#555] transition-colors hover:border-[#333] hover:text-white disabled:opacity-40"
+                  >
+                    <RefreshCw size={14} className={loading ? 'spin' : ''} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  title={t.close}
+                  aria-label={t.close}
+                  className="rounded-lg border border-[#222] p-2 text-[#555] transition-colors hover:border-[#333] hover:text-white"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            </header>
+
+            <div className="overflow-y-auto p-5">
+              {loading && !snapshot && (
+                <div className="flex min-h-72 flex-col items-center justify-center text-center">
+                  <div className="relative mb-5 flex h-16 w-16 items-center justify-center rounded-full border border-[#f59e0b33] bg-[#f59e0b0a]">
+                    <Activity size={24} className="animate-pulse text-[#f59e0b]" />
+                    <span className="absolute inset-0 animate-ping rounded-full border border-[#f59e0b22]" />
+                  </div>
+                  <p className="text-sm font-bold text-white">
+                    {progress?.phase === 'writing'
+                      ? t.marketPulseWriting
+                      : progress?.phase === 'starting'
+                        ? t.marketPulseStarting
+                        : t.marketPulseScanning(progress?.scanned || 0, progress?.total || 0)}
+                  </p>
+                  <p className="mt-1 max-w-md text-[11px] leading-relaxed text-[#555]">{t.marketPulseScanningHint}</p>
+                  {progress?.total > 0 && progress.phase !== 'writing' && (
+                    <div className="mt-5 h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-[#1c1c1c]">
+                      <div
+                        className="h-full rounded-full bg-[#f59e0b] transition-[width] duration-300"
+                        style={{ width: `${Math.min(100, (progress.scanned / progress.total) * 100)}%` }}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {error && !snapshot && (
+                <div className="flex min-h-64 flex-col items-center justify-center text-center">
+                  <AlertTriangle size={28} className="mb-3 text-[#f66]" />
+                  <p className="text-sm font-bold text-white">{t.marketPulseFailed}</p>
+                  <p className="mt-1 max-w-md text-xs text-[#666]">{error}</p>
+                  <button type="button" onClick={() => loadPulse(true)} className="mt-4 rounded-xl bg-[#f59e0b] px-4 py-2 text-xs font-bold text-black">
+                    {t.retry}
+                  </button>
+                </div>
+              )}
+
+              {snapshot && (
+                <div className="space-y-5">
+                  <div className="flex flex-col gap-4 rounded-2xl border border-[#222] bg-[#111] p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="text-[9px] font-bold uppercase tracking-widest text-[#555]">{t.marketPulseCurrentRead}</p>
+                      <div className="mt-1 flex items-baseline gap-2">
+                        <span className="text-2xl font-black" style={{ color: biasColor }}>{snapshot.sentimentScore}</span>
+                        <span className="text-sm font-bold text-white">{t.marketPulseBiasLabels[snapshot.bias]}</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 text-[10px] text-[#555]">
+                      <Clock3 size={12} />
+                      {new Date(snapshot.generatedAt).toLocaleString(dateLocale, { dateStyle: 'medium', timeStyle: 'short' })}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <Metric icon={<BarChart3 size={13} />} label={t.marketPulseCoverage} value={`${snapshot.successfulPairs}/${snapshot.totalPairs}`} color="#aaa" />
+                    <Metric icon={<TrendingUp size={13} />} label={t.marketPulseBullishScores} value={snapshot.bullishRows.length} color="var(--green)" />
+                    <Metric icon={<TrendingDown size={13} />} label={t.marketPulseBearishScores} value={snapshot.bearishRows.length} color="var(--red)" />
+                    <Metric icon={<Sparkles size={13} />} label={t.marketPulseFreshTrends} value={snapshot.freshRows.length} color="#f59e0b" />
+                  </div>
+
+                  <article className="rounded-2xl border border-[#222] bg-[#0e0e0e] p-5">
+                    <div className="mb-3 flex items-center justify-between gap-3">
+                      <p className="text-[10px] font-black uppercase tracking-[0.16em] text-[#777]">{t.marketPulseBriefing}</p>
+                      {loading && <span className="text-[9px] text-[#8a682d]">{t.marketPulseUpdating}</span>}
+                    </div>
+                    {briefing ? (
+                      <p className="whitespace-pre-wrap text-[13px] leading-6 text-[#ccc]">{briefing}</p>
+                    ) : (
+                      <div className="flex items-center gap-2 py-5 text-xs text-[#555]">
+                        <RefreshCw size={13} className="spin text-[#f59e0b]" /> {t.marketPulseWriting}
+                      </div>
+                    )}
+                    {usedFallback && <p className="mt-3 text-[9px] text-[#444]">{t.marketPulseLocalVersion}</p>}
+                  </article>
+
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <LeaderList title={t.marketPulseStrongestBulls} rows={snapshot.bullishRows.slice(0, 5)} bullish />
+                    <LeaderList title={t.marketPulseStrongestBears} rows={snapshot.bearishRows.slice(0, 5)} />
+                  </div>
+
+                  <div className="rounded-2xl border border-[#222] bg-[#0e0e0e] p-4">
+                    <div className="mb-3 flex items-center justify-between">
+                      <p className="text-[10px] font-black uppercase tracking-[0.16em] text-[#777]">{t.marketPulseFreshTape}</p>
+                      <span className="text-[9px] text-[#444]">{t.marketPulseUnder15}</span>
+                    </div>
+                    {snapshot.freshRows.length ? (
+                      <div className="flex flex-wrap gap-2">
+                        {snapshot.freshRows.slice(0, 12).map(row => {
+                          const bullish = row.signal.candleGreen === true
+                          return (
+                            <span key={row.ticker.symbol} className="inline-flex items-center gap-1.5 rounded-lg border border-[#222] bg-[#141414] px-2.5 py-1.5 text-[10px]">
+                              {bullish ? <TrendingUp size={11} className="text-[var(--green)]" /> : <TrendingDown size={11} className="text-[var(--red)]" />}
+                              <strong className="text-white">{pairName(row)}</strong>
+                              <span className="text-[#555]">{formatAge(row.trendDurationMs)}</span>
+                            </span>
+                          )
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-[#555]">{t.marketPulseNoFresh}</p>
+                    )}
+                  </div>
+
+                  {snapshot.failures > 0 && (
+                    <p className="text-[9px] text-[#865]">{t.marketPulsePairFailures(snapshot.failures)}</p>
+                  )}
+                  <p className="border-t border-[#1a1a1a] pt-4 text-[9px] leading-relaxed text-[#444]">{t.marketPulseDisclaimer}</p>
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+    </>
+  )
+}
+
+function Metric({ icon, label, value, color }) {
+  return (
+    <div className="rounded-xl border border-[#202020] bg-[#101010] p-3">
+      <div className="mb-2 flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wide text-[#555]">{icon}{label}</div>
+      <p className="text-lg font-black" style={{ color }}>{value}</p>
+    </div>
+  )
+}
+
+function LeaderList({ title, rows, bullish = false }) {
+  const color = bullish ? 'var(--green)' : 'var(--red)'
+  return (
+    <div className="rounded-2xl border border-[#222] bg-[#0e0e0e] p-4">
+      <p className="mb-3 text-[10px] font-black uppercase tracking-[0.14em] text-[#666]">{title}</p>
+      <div className="space-y-2">
+        {rows.length ? rows.map((row, index) => (
+          <div key={row.ticker.symbol} className="flex items-center justify-between gap-3 text-xs">
+            <span className="min-w-0 truncate text-[#bbb]">{index + 1}. {pairName(row)}</span>
+            <span className="flex shrink-0 items-center gap-2">
+              <span className={row.ticker.change24h >= 0 ? 'text-[var(--green)]' : 'text-[var(--red)]'}>{formatPercent(row.ticker.change24h)}</span>
+              <strong style={{ color }}>{row.overallScore.toFixed(1)}</strong>
+            </span>
+          </div>
+        )) : <p className="text-xs text-[#444]">—</p>}
+      </div>
+    </div>
+  )
+}

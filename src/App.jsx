@@ -4,6 +4,7 @@ import ApiKeyModal from './components/ApiKeyModal'
 import CoinCard from './components/CoinCard'
 import FreshTrendMenu from './components/FreshTrendMenu'
 import ScoreScanMenu from './components/ScoreScanMenu'
+import MarketPulse from './components/MarketPulse'
 import SentimentBar from './components/SentimentBar'
 import SearchPanel from './components/SearchPanel'
 import HitRunBot from './components/HitRunBot'
@@ -770,7 +771,7 @@ function Dashboard() {
         {/* Top 10 */}
         <div>
           <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
             {/* ── Crypto sort dropdown ── */}
               <div className="relative">
                 <button
@@ -814,6 +815,8 @@ function Dashboard() {
               onTabChange={setHitrunBotActiveTab}
               t={t}
             />
+
+            <MarketPulse t={t} lang={lang} />
             </div>
             {(loading || (sortMode === 'watchlist' && watchlistLoading)) && <div className="w-4 h-4 border-2 border-[#05a70a] border-t-transparent rounded-full spin" />}
           </div>

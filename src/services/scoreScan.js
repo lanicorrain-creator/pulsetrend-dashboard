@@ -1,12 +1,15 @@
 import { getAllLinearTickers, getKlines } from './bybit'
-import { calcEma200, calcPriceActionDuration, calcSignals } from './signals'
+import { calcEma200, calcPriceActionDuration, calcSignals, calcTrendDuration } from './signals'
 import { calculateOverallScore, isDirectionalOverallScore } from './overallScore'
 
-const SCAN_CANDLE_LIMIT = 220
+const SCAN_CANDLE_LIMIT = 260
 const SCAN_CONCURRENCY = 6
+const FRESH_TREND_MAX_MS = 15 * 60 * 1000
+const SNAPSHOT_CACHE_MS = 90 * 1000
 // Keep public market requests comfortably below Bybit's documented IP window.
 const REQUEST_SPACING_MS = 25
 let nextRequestAt = 0
+let cachedSnapshot = null
 
 function wait(ms) {
   return new Promise(resolve => setTimeout(resolve, ms))
@@ -77,23 +80,117 @@ async function scoreTicker(ticker) {
     scoreClassification: overall.classification,
     scorePriceAction: overall.priceAction,
     scoreOverbought: overall.overbought,
+    trendDurationMs: calcTrendDuration(k1m, k5m),
+  }
+}
+
+function sortDirectionalRows(rows) {
+  return [...rows].sort((a, b) => {
+    if (a.scoreClassification !== b.scoreClassification) {
+      return a.scoreClassification === 'bullish' ? -1 : 1
+    }
+    return a.scoreClassification === 'bullish'
+      ? b.overallScore - a.overallScore
+      : a.overallScore - b.overallScore
+  })
+}
+
+function buildSnapshot(rows, totalPairs, failures) {
+  const bullishRows = rows
+    .filter(row => row.scoreClassification === 'bullish')
+    .sort((a, b) => b.overallScore - a.overallScore || b.ticker.volume24h - a.ticker.volume24h)
+  const bearishRows = rows
+    .filter(row => row.scoreClassification === 'bearish')
+    .sort((a, b) => a.overallScore - b.overallScore || b.ticker.volume24h - a.ticker.volume24h)
+  const neutralRows = rows.filter(row => row.scoreClassification === 'neutral')
+  const freshRows = rows
+    .filter(row => Number.isFinite(row.trendDurationMs) && row.trendDurationMs < FRESH_TREND_MAX_MS)
+    .sort((a, b) => a.trendDurationMs - b.trendDurationMs)
+
+  const advancingRows = rows.filter(row => row.ticker.change24h > 0)
+  const decliningRows = rows.filter(row => row.ticker.change24h < 0)
+  const advancingTurnover = advancingRows.reduce((sum, row) => sum + (row.ticker.volume24h || 0), 0)
+  const decliningTurnover = decliningRows.reduce((sum, row) => sum + (row.ticker.volume24h || 0), 0)
+  const totalDirectionalTurnover = advancingTurnover + decliningTurnover
+  const advancingShare = rows.length ? advancingRows.length / rows.length : 0.5
+  const advancingTurnoverShare = totalDirectionalTurnover
+    ? advancingTurnover / totalDirectionalTurnover
+    : 0.5
+  const averageScore = rows.length
+    ? rows.reduce((sum, row) => sum + row.overallScore, 0) / rows.length
+    : 5
+
+  // Transparent 0–100 market-flow blend: 50% average Overall Score,
+  // 25% advancing breadth, and 25% turnover concentrated in advancers.
+  const sentimentScore = Math.round(
+    Math.max(0, Math.min(100, averageScore * 5 + advancingShare * 25 + advancingTurnoverShare * 25)),
+  )
+  const bias = sentimentScore >= 67
+    ? 'strongBullish'
+    : sentimentScore >= 56
+      ? 'bullish'
+      : sentimentScore <= 33
+        ? 'strongBearish'
+        : sentimentScore <= 44
+          ? 'bearish'
+          : 'mixed'
+
+  return {
+    generatedAt: Date.now(),
+    totalPairs,
+    successfulPairs: rows.length,
+    failures,
+    rows,
+    directionalRows: sortDirectionalRows([...bullishRows, ...bearishRows]),
+    bullishRows,
+    bearishRows,
+    neutralRows,
+    freshRows,
+    freshBullish: freshRows.filter(row => row.signal.candleGreen === true),
+    freshBearish: freshRows.filter(row => row.signal.candleGreen === false),
+    advancingRows,
+    decliningRows,
+    advancingTurnover,
+    decliningTurnover,
+    advancingTurnoverShare,
+    averageScore: Math.round(averageScore * 10) / 10,
+    sentimentScore,
+    bias,
+    btc: rows.find(row => row.ticker.symbol === 'BTCUSDT') || null,
+    topGainers: [...rows].sort((a, b) => b.ticker.change24h - a.ticker.change24h).slice(0, 5),
+    topLosers: [...rows].sort((a, b) => a.ticker.change24h - b.ticker.change24h).slice(0, 5),
   }
 }
 
 /**
- * Scan every Bybit USDT linear ticker and return only bullish/bearish overall
- * scores. Neutral pairs and all candle arrays are discarded.
+ * Build one compact market-wide snapshot used by both the score list and the
+ * news-style Market Pulse. A short cache prevents repeated all-pairs scans.
  */
-export async function scanOverallScores(onProgress, isCancelled) {
+export async function scanMarketSnapshot(onProgress, isCancelled, options = {}) {
+  const { force = false } = options
+  if (!force && cachedSnapshot && Date.now() - cachedSnapshot.generatedAt < SNAPSHOT_CACHE_MS) {
+    onProgress?.({
+      phase: 'complete',
+      scanned: cachedSnapshot.totalPairs,
+      total: cachedSnapshot.totalPairs,
+      matches: cachedSnapshot.directionalRows.length,
+      bullish: cachedSnapshot.bullishRows.length,
+      bearish: cachedSnapshot.bearishRows.length,
+      failures: cachedSnapshot.failures,
+      cached: true,
+    })
+    return cachedSnapshot
+  }
+
   const tickers = await getAllLinearTickers()
-  if (isCancelled?.()) return []
+  if (isCancelled?.()) return null
 
   let scanned = 0
   let failures = 0
   let bullish = 0
   let bearish = 0
 
-  const report = (phase) => onProgress?.({
+  const report = phase => onProgress?.({
     phase,
     scanned,
     total: tickers.length,
@@ -108,7 +205,7 @@ export async function scanOverallScores(onProgress, isCancelled) {
     tickers,
     SCAN_CONCURRENCY,
     scoreTicker,
-    (result) => {
+    result => {
       scanned += 1
       if (result?.error) failures += 1
       else if (result?.scoreClassification === 'bullish') bullish += 1
@@ -118,21 +215,21 @@ export async function scanOverallScores(onProgress, isCancelled) {
     isCancelled,
   )
 
-  if (isCancelled?.()) return []
+  if (isCancelled?.()) return null
 
-  const rows = inspected
-    .filter(result => result && !result.error && isDirectionalOverallScore({ classification: result.scoreClassification }))
-    .sort((a, b) => {
-      if (a.scoreClassification !== b.scoreClassification) {
-        return a.scoreClassification === 'bullish' ? -1 : 1
-      }
-      return a.scoreClassification === 'bullish'
-        ? b.overallScore - a.overallScore
-        : a.overallScore - b.overallScore
-    })
-
-  bullish = rows.filter(row => row.scoreClassification === 'bullish').length
-  bearish = rows.length - bullish
+  const rows = inspected.filter(result => result && !result.error)
+  const snapshot = buildSnapshot(rows, tickers.length, failures)
+  cachedSnapshot = snapshot
   report('complete')
-  return rows
+  return snapshot
+}
+
+/**
+ * Scan every Bybit USDT linear ticker and return only bullish/bearish overall
+ * scores. Neutral pairs and all candle arrays are discarded.
+ */
+export async function scanOverallScores(onProgress, isCancelled) {
+  const snapshot = await scanMarketSnapshot(onProgress, isCancelled)
+  if (!snapshot) return []
+  return snapshot.directionalRows.filter(row => isDirectionalOverallScore({ classification: row.scoreClassification }))
 }
