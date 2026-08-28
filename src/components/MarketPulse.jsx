@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react'
 import { scanMarketSnapshot } from '../services/scoreScan'
+import { isPulseNewsCandidate } from '../services/pulseNews'
 
 function pairName(row) {
   return row?.ticker?.symbol?.replace('USDT', '') || '—'
@@ -33,13 +34,26 @@ function containsScoreLanguage(text) {
   return /\b(?:scores?|scoring|indicators?)\b|\b\d{1,3}\s*\/\s*100\b|ocen\w*|točk\w*|kazalnik\w*/i.test(text)
 }
 
-function getLocalBriefing(snapshot, t) {
-  const leadingBulls = snapshot.bullishRows.slice(0, 3).map(pairName).join(', ') || '—'
-  const leadingBears = snapshot.bearishRows.slice(0, 3).map(pairName).join(', ') || '—'
-  const btcDirection = snapshot.btc?.scoreClassification || 'neutral'
+function mentionsExcludedPair(text, snapshot) {
+  const excludedSymbols = snapshot.rows
+    .filter(row => !isPulseNewsCandidate(row))
+    .flatMap(row => [row.ticker.symbol, pairName(row)])
+    .filter(symbol => symbol.length >= 3)
+  return excludedSymbols.some(symbol => text.includes(symbol))
+}
 
-  const topGainer = snapshot.topGainers[0]
-  const topLoser = snapshot.topLosers[0]
+function getLocalBriefing(snapshot, t) {
+  const eligibleRows = snapshot.rows.filter(isPulseNewsCandidate)
+  const eligibleBulls = snapshot.bullishRows.filter(isPulseNewsCandidate)
+  const eligibleBears = snapshot.bearishRows.filter(isPulseNewsCandidate)
+  const eligibleFresh = snapshot.freshRows.filter(isPulseNewsCandidate)
+  const leadingBulls = eligibleBulls.slice(0, 3).map(pairName).join(', ') || t.marketPulseNoneWithinLimit
+  const leadingBears = eligibleBears.slice(0, 3).map(pairName).join(', ') || t.marketPulseNoneWithinLimit
+  const eligibleBtc = snapshot.btc && isPulseNewsCandidate(snapshot.btc) ? snapshot.btc : null
+  const btcDirection = eligibleBtc?.scoreClassification || 'neutral'
+  const sortedMovers = [...eligibleRows].sort((a, b) => b.ticker.change24h - a.ticker.change24h)
+  const topGainer = sortedMovers[0]
+  const topLoser = sortedMovers.at(-1)
 
   return [
     t.marketPulseLocalHeadline(t.marketPulseBiasLabels[snapshot.bias]),
@@ -55,12 +69,12 @@ function getLocalBriefing(snapshot, t) {
       snapshot.decliningRows.length,
     ),
     t.marketPulseLocalFresh(
-      snapshot.freshRows.length,
-      snapshot.freshBullish.length,
-      snapshot.freshBearish.length,
+      eligibleFresh.length,
+      eligibleFresh.filter(row => row.signal.candleGreen === true).length,
+      eligibleFresh.filter(row => row.signal.candleGreen === false).length,
     ),
     t.marketPulseLocalLeaders(leadingBulls, leadingBears),
-    topGainer && topLoser
+    eligibleRows.length > 1 && topGainer && topLoser
       ? t.marketPulseLocalMovers(
           pairName(topGainer),
           formatPercent(topGainer.ticker.change24h),
@@ -68,10 +82,10 @@ function getLocalBriefing(snapshot, t) {
           formatPercent(topLoser.ticker.change24h),
         )
       : '',
-    snapshot.btc
+    eligibleBtc
       ? t.marketPulseLocalBtc(
           t.marketPulseBiasLabels[btcDirection],
-          formatPercent(snapshot.btc.ticker.change24h),
+          formatPercent(eligibleBtc.ticker.change24h),
         )
       : '',
     t.marketPulseLocalCaution,
@@ -79,15 +93,18 @@ function getLocalBriefing(snapshot, t) {
 }
 
 function buildPrompt(snapshot, t) {
-  const compactRows = rows => rows.slice(0, 5).map(row => ({
+  const eligibleRows = snapshot.rows.filter(isPulseNewsCandidate)
+  const compactRows = rows => rows.filter(isPulseNewsCandidate).slice(0, 5).map(row => ({
     pair: row.ticker.symbol,
     change24h: Number(row.ticker.change24h.toFixed(2)),
   }))
-  const fresh = snapshot.freshRows.slice(0, 10).map(row => ({
+  const fresh = snapshot.freshRows.filter(isPulseNewsCandidate).slice(0, 10).map(row => ({
     pair: row.ticker.symbol,
     direction: row.signal.candleGreen ? 'bullish' : 'bearish',
     ageMinutes: Math.max(0, Math.floor(row.trendDurationMs / 60_000)),
   }))
+
+  const sortedEligible = [...eligibleRows].sort((a, b) => b.ticker.change24h - a.ticker.change24h)
 
   const facts = {
     measuredAt: new Date(snapshot.generatedAt).toISOString(),
@@ -103,16 +120,17 @@ function buildPrompt(snapshot, t) {
     freshTrendsUnder15Minutes: fresh,
     bullishStandouts: compactRows(snapshot.bullishRows),
     bearishStandouts: compactRows(snapshot.bearishRows),
-    top24hGainers: compactRows(snapshot.topGainers),
-    top24hLosers: compactRows(snapshot.topLosers),
-    btc: snapshot.btc ? compactRows([snapshot.btc])[0] : null,
+    top24hGainersWithinLimit: compactRows(sortedEligible),
+    top24hLosersWithinLimit: compactRows([...sortedEligible].reverse()),
+    btc: snapshot.btc && isPulseNewsCandidate(snapshot.btc) ? compactRows([snapshot.btc])[0] : null,
+    namedPairMoveLimit: 'Only pairs between -5% and +5% over 24 hours may be named.',
   }
 
-  return `You are the PulseTrend Market Flow Desk. Write a concise, engaging current-market wire briefing using ONLY the measured facts below.
+  return `You are the PulseTrend PulseNews desk. Write a concise, engaging current-market wire briefing using ONLY the measured facts below.
 
 This is technical market-flow commentary, not an external news feed. Write for a complete beginner using short sentences and ordinary language. Never mention scores, scoring systems, indicator names, formulas, or unexplained trading jargon. Explain the market as broadly bullish, bearish, or mixed; say whether more pairs are rising or falling; identify fresh moves and notable pairs; and give one simple caution.
 
-Do not invent events, catalysts, reasons for price movement, quotes, forecasts, probabilities, or data. Do not say that a move was caused by something. Clearly describe mixed or conflicting evidence. Mention that conditions can change. Do not tell the reader to buy, sell, long, or short.
+Do not invent events, catalysts, reasons for price movement, quotes, forecasts, probabilities, or data. Do not say that a move was caused by something. Clearly describe mixed or conflicting evidence. Mention that conditions can change. Do not tell the reader to buy, sell, long, or short. Never name, feature, or suggest watching a pair that moved more than 5% up or down during the last 24 hours; all named-pair lists below are already filtered to that limit.
 
 Format:
 - Start with one clear news-style headline.
@@ -149,7 +167,11 @@ export default function MarketPulse({ t, lang = 'en' }) {
       })
       if (requestIdRef.current !== requestId) return
       const text = response?.text?.trim()
-      const acceptedText = text && !containsScoreLanguage(text) ? text : ''
+      const acceptedText = text
+        && !containsScoreLanguage(text)
+        && !mentionsExcludedPair(text, marketSnapshot)
+        ? text
+        : ''
       setBriefing(acceptedText || fallback)
       setUsedFallback(!acceptedText)
     } catch {
@@ -198,6 +220,9 @@ export default function MarketPulse({ t, lang = 'en' }) {
       ? 'var(--red)'
       : 'var(--amber)'
   const dateLocale = lang === 'sl' ? 'sl-SI' : 'en-GB'
+  const reportBullishRows = snapshot?.bullishRows.filter(isPulseNewsCandidate) || []
+  const reportBearishRows = snapshot?.bearishRows.filter(isPulseNewsCandidate) || []
+  const reportFreshRows = snapshot?.freshRows.filter(isPulseNewsCandidate) || []
 
   return (
     <>
@@ -208,7 +233,7 @@ export default function MarketPulse({ t, lang = 'en' }) {
         title={t.marketPulseButtonTitle}
       >
         <Newspaper size={13} />
-        <span>{t.whatsGoingOn}</span>
+        <span>{t.pulseNews}</span>
         {loading && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#f59e0b]" />}
       </button>
 
@@ -313,7 +338,7 @@ export default function MarketPulse({ t, lang = 'en' }) {
                     <Metric icon={<BarChart3 size={13} />} label={t.marketPulseCoverage} value={`${snapshot.successfulPairs}/${snapshot.totalPairs}`} color="#aaa" />
                     <Metric icon={<TrendingUp size={13} />} label={t.marketPulseBullishPairs} value={snapshot.bullishRows.length} color="var(--green)" />
                     <Metric icon={<TrendingDown size={13} />} label={t.marketPulseBearishPairs} value={snapshot.bearishRows.length} color="var(--red)" />
-                    <Metric icon={<Sparkles size={13} />} label={t.marketPulseFreshTrends} value={snapshot.freshRows.length} color="#f59e0b" />
+                    <Metric icon={<Sparkles size={13} />} label={t.marketPulseFreshTrends} value={reportFreshRows.length} color="#f59e0b" />
                   </div>
 
                   <article className="rounded-2xl border border-[#222] bg-[#0e0e0e] p-5">
@@ -332,8 +357,8 @@ export default function MarketPulse({ t, lang = 'en' }) {
                   </article>
 
                   <div className="grid gap-3 md:grid-cols-2">
-                    <LeaderList title={t.marketPulseStrongestBulls} rows={snapshot.bullishRows.slice(0, 5)} bullish />
-                    <LeaderList title={t.marketPulseStrongestBears} rows={snapshot.bearishRows.slice(0, 5)} />
+                    <LeaderList title={t.marketPulseStrongestBulls} rows={reportBullishRows.slice(0, 5)} emptyLabel={t.marketPulseNoEligibleStandouts} bullish />
+                    <LeaderList title={t.marketPulseStrongestBears} rows={reportBearishRows.slice(0, 5)} emptyLabel={t.marketPulseNoEligibleStandouts} />
                   </div>
 
                   <div className="rounded-2xl border border-[#222] bg-[#0e0e0e] p-4">
@@ -341,9 +366,9 @@ export default function MarketPulse({ t, lang = 'en' }) {
                       <p className="text-[10px] font-black uppercase tracking-[0.16em] text-[#777]">{t.marketPulseFreshTape}</p>
                       <span className="text-[9px] text-[#444]">{t.marketPulseUnder15}</span>
                     </div>
-                    {snapshot.freshRows.length ? (
+                    {reportFreshRows.length ? (
                       <div className="flex flex-wrap gap-2">
-                        {snapshot.freshRows.slice(0, 12).map(row => {
+                        {reportFreshRows.slice(0, 12).map(row => {
                           const bullish = row.signal.candleGreen === true
                           return (
                             <span key={row.ticker.symbol} className="inline-flex items-center gap-1.5 rounded-lg border border-[#222] bg-[#141414] px-2.5 py-1.5 text-[10px]">
@@ -359,6 +384,7 @@ export default function MarketPulse({ t, lang = 'en' }) {
                     )}
                   </div>
 
+                  <p className="text-[9px] text-[#66583f]">{t.marketPulseMoveFilter}</p>
                   {snapshot.failures > 0 && (
                     <p className="text-[9px] text-[#865]">{t.marketPulsePairFailures(snapshot.failures)}</p>
                   )}
@@ -382,7 +408,7 @@ function Metric({ icon, label, value, color }) {
   )
 }
 
-function LeaderList({ title, rows, bullish = false }) {
+function LeaderList({ title, rows, emptyLabel, bullish = false }) {
   const color = bullish ? 'var(--green)' : 'var(--red)'
   return (
     <div className="rounded-2xl border border-[#222] bg-[#0e0e0e] p-4">
@@ -396,7 +422,7 @@ function LeaderList({ title, rows, bullish = false }) {
               {bullish ? <TrendingUp size={12} style={{ color }} /> : <TrendingDown size={12} style={{ color }} />}
             </span>
           </div>
-        )) : <p className="text-xs text-[#444]">—</p>}
+        )) : <p className="text-xs text-[#444]">{emptyLabel}</p>}
       </div>
     </div>
   )
