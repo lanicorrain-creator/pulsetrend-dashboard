@@ -1,6 +1,6 @@
 import { useState, useRef, useMemo } from 'react'
 import { TrendingUp, TrendingDown, X, Info } from 'lucide-react'
-import { calcKiteGooseTrades, calcNovaConditions } from '../services/signals'
+import { calcKiteGooseTrades } from '../services/signals'
 import { T as Translations } from '../i18n'
 import TradingViewChart from './TradingViewChart'
 
@@ -377,199 +377,6 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// NovaGauge — Squeeze Compression Meter
-// ─────────────────────────────────────────────────────────────────────────────
-function formatChopTime(bars, tfMinutes) {
-  const totalMins = bars * tfMinutes
-  const d = Math.floor(totalMins / 1440)
-  const h = Math.floor((totalMins % 1440) / 60)
-  const m = totalMins % 60
-  const parts = []
-  if (d > 0) parts.push(`${d}d`)
-  if (h > 0) parts.push(`${h}h`)
-  if (m > 0 || parts.length === 0) parts.push(`${m}m`)
-  return parts.join(' ')
-}
-
-function NovaGauge({ klines }) {
-  const [showNovaInfo, setShowNovaInfo] = useState(false)
-
-  const conditions = useMemo(() => {
-    if (!klines?.k1h) return null
-    return calcNovaConditions(klines.k1h, klines.k3h, klines.k4h, klines.k15m)
-  }, [klines])
-
-  if (!conditions) return null
-
-  const { rvol, adx, chopDurationBars = 0 } = conditions
-
-  const CHART_TF       = 15   // 15m bars
-  const MAX_COMP_HOURS = 48   // 100% = 48h of compression
-
-  const totalMins  = chopDurationBars * CHART_TF
-  const totalHours = totalMins / 60
-  const pct        = Math.min((totalHours / MAX_COMP_HOURS) * 100, 100)
-  const timeStr    = formatChopTime(chopDurationBars, CHART_TF)
-
-  const state       = pct >= 76 ? 'coiled' : pct >= 31 ? 'maturing' : 'early'
-  const stateColor  = state === 'coiled' ? '#10b981' : state === 'maturing' ? '#f59e0b' : '#ef4444'
-  const stateLabel  = state === 'coiled' ? 'Maximum Squeeze' : state === 'maturing' ? 'Building Pressure' : 'Low Probability Setup'
-  const stateSub    = state === 'coiled' ? 'System Armed — Breakout Imminent' : state === 'maturing' ? 'Monitoring macro squeeze' : 'Chop forming — Await compression'
-
-  // Gauge geometry
-  const W = 164, H = 96
-  const cx = W / 2, cy = H - 6
-  const R = 72, r = 47
-
-  const toAngle = (v) => Math.PI - (v / 100) * Math.PI
-
-  const arcPath = (a1, a2, oR, iR) => {
-    const x1o = cx + oR * Math.cos(a1), y1o = cy - oR * Math.sin(a1)
-    const x2o = cx + oR * Math.cos(a2), y2o = cy - oR * Math.sin(a2)
-    const x1i = cx + iR * Math.cos(a1), y1i = cy - iR * Math.sin(a1)
-    const x2i = cx + iR * Math.cos(a2), y2i = cy - iR * Math.sin(a2)
-    const laf = Math.abs(a2 - a1) > Math.PI ? 1 : 0
-    return `M ${x1o} ${y1o} A ${oR} ${oR} 0 ${laf} 0 ${x2o} ${y2o} L ${x2i} ${y2i} A ${iR} ${iR} 0 ${laf} 1 ${x1i} ${y1i} Z`
-  }
-
-  const aZ1 = toAngle(30)
-  const aZ2 = toAngle(75)
-  const aE  = toAngle(100)
-  const nA  = toAngle(Math.min(pct, 100))
-  const nx  = cx + (R - 4) * Math.cos(nA)
-  const ny  = cy - (R - 4) * Math.sin(nA)
-
-  const rvolColor = rvol >= 1.5 ? '#10b981' : '#ef4444'
-  const adxColor  = adx  >= 30  ? '#10b981' : '#f59e0b'
-
-  return (
-    <div className="px-3 py-3 border-b border-[#1a1a1a]">
-      {/* Info modal */}
-      {showNovaInfo && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/75" onClick={() => setShowNovaInfo(false)}>
-          <div className="relative w-[92vw] max-w-md bg-[#0e0e0e] border border-[#ef444433] rounded-2xl p-5 shadow-2xl mx-4" onClick={e => e.stopPropagation()}>
-            <button className="absolute top-3 right-3 text-[#555] hover:text-white text-sm" onClick={() => setShowNovaInfo(false)}>✕</button>
-            <p className="text-[11px] font-bold text-[#ef4444] uppercase tracking-widest mb-4">Squeeze Compression Meter</p>
-            <div className="space-y-3 text-[10px] leading-relaxed text-[#888]">
-              <div>
-                <span className="text-red-400 font-bold">🔴 Low Probability Setup</span>
-                <p className="mt-0.5 text-[#555]">Compression is in early formation. Directional bias is not yet established. Signal entries at this stage carry elevated false-positive risk. Insufficient compression — monitor for continuation.</p>
-              </div>
-              <div>
-                <span className="text-yellow-400 font-bold">🟡 Building Pressure</span>
-                <p className="mt-0.5 text-[#555]">Compression is maturing. Price range is tightening over a significant time window. Not yet at statistical threshold — monitor for continuation of squeeze.</p>
-              </div>
-              <div>
-                <span className="text-emerald-400 font-bold">🟢 Maximum Squeeze</span>
-                <p className="mt-0.5 text-[#555]">Compression has reached the upper boundary of the expected range. Probability of a volatility expansion is elevated.</p>
-              </div>
-              <div className="border-t border-[#1a1a1a] pt-3 space-y-2">
-                <div><span className="text-white font-semibold">RVOL</span><span className="text-[#555]"> — Current volume relative to the 50-bar average. ≥1.5× indicates above-average participation. Below 1.5× suggests low liquidity — breakout confirmation is weaker.</span></div>
-                <div><span className="text-white font-semibold">ADX</span><span className="text-[#555]"> — Measures trend strength post-breakout. Below 30 = trend not yet confirmed. Above 30 = directional move is establishing.</span></div>
-                <div><span className="text-white font-semibold">Squeeze %</span><span className="text-[#555]"> — Where the current compression duration sits relative to the 48h maximum window. 100% = fully mature squeeze.</span></div>
-                <div><span className="text-white font-semibold">Coil Duration</span><span className="text-[#555]"> — The central time metric that tracks exactly how long the pressure has been building.</span></div>
-              </div>
-              <p className="text-[9px] text-[#333] italic border-t border-[#1a1a1a] pt-3">The above metrics are for reference only. They do not guarantee results.</p>
-            </div>
-          </div>
-        </div>
-      )}
-
-      <div className="flex items-center justify-between mb-1.5">
-        <p className="text-[9px] uppercase tracking-wider text-[#333] font-bold">Squeeze Compression Meter</p>
-        <button onClick={() => setShowNovaInfo(true)}
-          className="text-[10px] font-bold text-[#ef4444] hover:text-red-300 leading-none select-none cursor-pointer bg-[#ef444418] hover:bg-[#ef444430] rounded-full w-4 h-4 flex items-center justify-center transition-colors"
-          title="How this works">i</button>
-      </div>
-      <div className="flex items-start gap-2">
-
-        {/* Gauge */}
-        <div className="flex flex-col items-center flex-shrink-0">
-          <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ overflow: 'visible' }}>
-            {/* Track */}
-            <path d={arcPath(Math.PI, 0, R, r)} fill="#111" />
-            {/* Zone backgrounds */}
-            <path d={arcPath(Math.PI, aZ1, R, r)} fill="#ef444410" />
-            <path d={arcPath(aZ1,    aZ2, R, r)} fill="#f59e0b10" />
-            <path d={arcPath(aZ2,    aE,  R, r)} fill="#10b98110" />
-            {/* Filled progress arc */}
-            <path d={arcPath(Math.PI, nA, R, r)} fill={stateColor} opacity="0.5"
-              style={{ transition: 'all 0.6s ease' }} />
-            {/* Dividers */}
-            {[30, 75].map(v => {
-              const a  = toAngle(v)
-              const ox = cx + R * Math.cos(a), oy = cy - R * Math.sin(a)
-              const ix = cx + r * Math.cos(a), iy = cy - r * Math.sin(a)
-              return <line key={v} x1={ix} y1={iy} x2={ox} y2={oy} stroke="#0a0a0a" strokeWidth="1.5" />
-            })}
-            {/* Zone labels */}
-            <text x={cx - R + 1}  y={cy + 4}      fill="#ef4444" fontSize="5.5" opacity="0.45" fontFamily="Inter,sans-serif">LOW</text>
-            <text x={cx - 7}      y={cy - R + 12}  fill="#f59e0b" fontSize="5.5" opacity="0.45" fontFamily="Inter,sans-serif">MED</text>
-            <text x={cx + R - 21} y={cy + 4}      fill="#10b981" fontSize="5.5" opacity="0.45" fontFamily="Inter,sans-serif">HIGH</text>
-            {/* Needle */}
-            <line x1={cx} y1={cy} x2={nx} y2={ny}
-              stroke={stateColor} strokeWidth="2.5" strokeLinecap="round"
-              style={{ transition: 'all 0.6s ease' }} />
-            <circle cx={cx} cy={cy} r="5"   fill={stateColor} />
-            <circle cx={cx} cy={cy} r="2.2" fill="#080808" />
-            {/* Time label */}
-            <text x={cx} y={cy - 15} textAnchor="middle"
-              fill="white" fontSize="13" fontWeight="bold" fontFamily="Inter,sans-serif"
-              style={{ transition: 'all 0.4s ease' }}>{timeStr}</text>
-            <text x={cx} y={cy - 4} textAnchor="middle"
-              fill="#383838" fontSize="5.5" fontFamily="Inter,sans-serif">compression</text>
-          </svg>
-          <div className="text-center -mt-1">
-            <p className="text-[10px] font-bold leading-tight" style={{ color: stateColor }}>{stateLabel}</p>
-            <p className="text-[8px] mt-0.5" style={{ color: '#383838' }}>{stateSub}</p>
-          </div>
-        </div>
-
-        {/* Right column */}
-        <div className="flex flex-col gap-2 pt-2 flex-1 min-w-0">
-          {/* RVOL */}
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-[8px] uppercase font-bold" style={{ color: '#2a2a2a' }}>RVOL <span className="normal-case font-normal" style={{ color: '#222' }}>inst. flow</span></p>
-              <p className="text-[11px] font-bold leading-tight" style={{ color: rvolColor }}>{rvol}×</p>
-            </div>
-            <span className="text-[8px] px-1.5 py-0.5 rounded font-bold"
-              style={{ background: rvolColor + '20', color: rvolColor }}>
-              {rvol >= 1.5 ? '✓' : '✗'}
-            </span>
-          </div>
-          <div className="border-t border-[#181818]" />
-          {/* ADX */}
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-[8px] uppercase font-bold" style={{ color: '#2a2a2a' }}>ADX <span className="normal-case font-normal" style={{ color: '#222' }}>trend str.</span></p>
-              <p className="text-[11px] font-bold leading-tight" style={{ color: adxColor }}>{adx}</p>
-            </div>
-            <span className="text-[8px] px-1.5 py-0.5 rounded font-bold"
-              style={{ background: adxColor + '20', color: adxColor }}>
-              {adx >= 30 ? '✓' : '~'}
-            </span>
-          </div>
-          <div className="border-t border-[#181818]" />
-          {/* Squeeze % */}
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-[8px] uppercase font-bold" style={{ color: '#2a2a2a' }}>Squeeze <span className="normal-case font-normal" style={{ color: '#222' }}>intensity</span></p>
-              <p className="text-[11px] font-bold leading-tight" style={{ color: stateColor }}>{Math.round(pct)}%</p>
-            </div>
-            <span className="text-[8px] px-1.5 py-0.5 rounded font-bold"
-              style={{ background: stateColor + '20', color: stateColor }}>
-              {state === 'coiled' ? '🔥' : state === 'maturing' ? '⚡' : '—'}
-            </span>
-          </div>
-        </div>
-
-      </div>
-    </div>
-  )
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // TEST — Kite + Golden Goose Combo backtester
 // ─────────────────────────────────────────────────────────────────────────────
 function TestStatsPanel({ symbol, klines, onClose, onAddToHitrunBot }) {
@@ -579,16 +386,27 @@ function TestStatsPanel({ symbol, klines, onClose, onAddToHitrunBot }) {
   const [showTradeConfig, setShowTradeConfig] = useState(false)
   const [addedHitrun, setAddedHitrun]     = useState(false)
 
-  // Compute current open trade from Kite + Goose strategy
+  // Preserve NOVA's live strategy status while omitting historical timeframe results.
   const openTrade = useMemo(() => {
     if (!klines?.k15m || !klines?.k1h || !klines?.k3h || !klines?.k4h || !klines?.k1m || !klines?.k3m) {
       return null
     }
+
     try {
-      const trades = calcKiteGooseTrades(klines.k15m, klines.k1h, klines.k3h, klines.k4h, klines.k1m, klines.k3m, { leverage: tradeLeverage })
-      if (trades.length > 0 && trades[0].result === 'open') return trades[0]
-    } catch(e) { console.error('[NOVA] error:', e) }
-    return null
+      const trades = calcKiteGooseTrades(
+        klines.k15m,
+        klines.k1h,
+        klines.k3h,
+        klines.k4h,
+        klines.k1m,
+        klines.k3m,
+        { leverage: tradeLeverage },
+      )
+      return trades.length > 0 && trades[0].result === 'open' ? trades[0] : null
+    } catch (error) {
+      console.error('[NOVA] Unable to calculate current trade:', error)
+      return null
+    }
   }, [klines, tradeLeverage])
 
   const ALL_LEVERAGES = [1,2,3,4,5,6,7,8,9,10,12,15,20,25,30,40,50,75,100]
@@ -646,25 +464,16 @@ function TestStatsPanel({ symbol, klines, onClose, onAddToHitrunBot }) {
         )}
       </div>
 
-      {/* Timeframes */}
-      <div className="px-3 py-2.5 border-b border-[#1a1a1a]">
-        <div className="flex flex-wrap gap-1.5">
-          {['1m','3m','15m','1h','3h','4h'].map(tf => (
-            <span key={tf} className="text-[9px] font-bold px-2 py-0.5 rounded-md bg-[#3b82f60c] border border-[#3b82f620] text-[#3b82f6]">{tf}</span>
-          ))}
-        </div>
-      </div>
-
-      {/* Conditions Gauge */}
-      <NovaGauge klines={klines} />
-
       {/* Current open trade */}
       <div className="px-3 py-3 border-b border-[#1a1a1a]">
         {openTrade ? (() => {
           const pnl = openTrade.pctChange * tradeLeverage
           const pnlColor = pnl >= 0 ? '#05a70a' : '#ff4444'
-          const hrs = openTrade.durationMs ? Math.floor(openTrade.durationMs / 3600000) : null
-          const durLabel = hrs != null ? (hrs >= 24 ? `${Math.floor(hrs/24)}d ${hrs%24}h` : `${hrs}h`) : null
+          const hours = openTrade.durationMs ? Math.floor(openTrade.durationMs / 3600000) : null
+          const durationLabel = hours != null
+            ? (hours >= 24 ? `${Math.floor(hours / 24)}d ${hours % 24}h` : `${hours}h`)
+            : null
+
           return (
             <div className={`rounded-lg px-3 py-2.5 border ${openTrade.type === 'LONG' ? 'bg-[#05a70a0d] border-[#05a70a33]' : 'bg-[#ff00000d] border-[#ff000033]'}`}>
               <div className="flex items-center justify-between mb-1.5">
@@ -678,7 +487,7 @@ function TestStatsPanel({ symbol, klines, onClose, onAddToHitrunBot }) {
               <div className="flex items-center gap-3 text-[9px] text-[#555]">
                 <span>Entry <span className="text-[#aaa] font-bold">${openTrade.entry.toFixed(4)}</span></span>
                 <span>Now <span className="text-[#aaa] font-bold">${openTrade.exit.toFixed(4)}</span></span>
-                {durLabel && <span className="ml-auto">{durLabel}</span>}
+                {durationLabel && <span className="ml-auto">{durationLabel}</span>}
               </div>
             </div>
           )
