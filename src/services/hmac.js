@@ -120,20 +120,9 @@ function toHex(bytes) {
   return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('')
 }
 
-function toBase64(bytes) {
-  return btoa(String.fromCharCode(...bytes))
-}
-
 /**
  * HMAC-SHA256 → hex string (used by Bybit, Binance)
  */
 export function hmacSha256Hex(message, secret) {
   return toHex(hmacSha256(strToBytes(secret), strToBytes(message)))
-}
-
-/**
- * HMAC-SHA256 → base64 string (used by OKX)
- */
-export function hmacSha256Base64(message, secret) {
-  return toBase64(hmacSha256(strToBytes(secret), strToBytes(message)))
 }

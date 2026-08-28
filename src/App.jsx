@@ -151,9 +151,11 @@ function Dashboard() {
   const [hitrunBotPairsByExchange, setHitrunBotPairsByExchange] = useState(() => {
     try {
       const stored = JSON.parse(localStorage.getItem('hitrun_bot_pairs_by_exchange') || 'null')
-      if (stored && (stored.bybit || stored.okx || stored.binance)) return stored
-      return { bybit: [], okx: [], binance: [] }
-    } catch { return { bybit: [], okx: [], binance: [] } }
+      if (stored && (stored.bybit || stored.binance)) {
+        return { bybit: stored.bybit || [], binance: stored.binance || [] }
+      }
+      return { bybit: [], binance: [] }
+    } catch { return { bybit: [], binance: [] } }
   })
   const [hitrunBotActiveTab, setHitrunBotActiveTab] = useState('bybit')
   const [hitrunBotOpen, setHitrunBotOpen] = useState(false)
@@ -182,7 +184,6 @@ function Dashboard() {
           localStorage.setItem('bybit_key',     saved.bybit_key)
           localStorage.setItem('bybit_secret',  saved.bybit_secret || '')
           localStorage.setItem('bybit_key_set', '1')
-          if (saved.okx_key)    { localStorage.setItem('okx_key',    saved.okx_key);    localStorage.setItem('okx_secret',    saved.okx_secret    || ''); localStorage.setItem('okx_passphrase', saved.okx_passphrase || '') }
           if (saved.bnb_key)    { localStorage.setItem('bnb_key',    saved.bnb_key);    localStorage.setItem('bnb_secret',    saved.bnb_secret    || '') }
         } else {
           setShowModal(true)
@@ -204,9 +205,6 @@ function Dashboard() {
       window.electronAPI.saveKeys({
         bybit_key:       localStorage.getItem('bybit_key')       || '',
         bybit_secret:    localStorage.getItem('bybit_secret')    || '',
-        okx_key:         localStorage.getItem('okx_key')         || '',
-        okx_secret:      localStorage.getItem('okx_secret')      || '',
-        okx_passphrase:  localStorage.getItem('okx_passphrase')  || '',
         bnb_key:         localStorage.getItem('bnb_key')         || '',
         bnb_secret:      localStorage.getItem('bnb_secret')      || '',
       })
@@ -465,7 +463,6 @@ function Dashboard() {
 
   const allHitrunBotPairs = [
     ...(hitrunBotPairsByExchange.bybit || []),
-    ...(hitrunBotPairsByExchange.okx || []),
     ...(hitrunBotPairsByExchange.binance || []),
   ]
 
@@ -483,10 +480,6 @@ function Dashboard() {
       ...prev,
       [exchange]: (prev[exchange] || []).filter(p => `${p.symbol}_${p.tf}` !== pairKey)
     }))
-  }
-
-  const clearHitrunBotPairs = (exchange) => {
-    setHitrunBotPairsByExchange(prev => ({ ...prev, [exchange]: [] }))
   }
 
   return (
@@ -751,7 +744,6 @@ function Dashboard() {
             <HitRunBot
               hitrunBotPairsByExchange={hitrunBotPairsByExchange}
               onRemovePair={removeHitrunBotPair}
-              onClearPairs={clearHitrunBotPairs}
               open={hitrunBotOpen}
               onToggleOpen={(next) => {
                 setHitrunBotOpen(next)

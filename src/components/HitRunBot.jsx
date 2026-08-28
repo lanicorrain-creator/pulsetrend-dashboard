@@ -1,19 +1,17 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
-import { X, Play, Square, Trash2, ChevronDown, ChevronUp, Eye, EyeOff, Key, AlertTriangle, Check, Loader2, Bell, BellOff, TrendingUp, FlaskConical, Server, Wifi, WifiOff } from 'lucide-react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { X, Play, Square, Trash2, ChevronDown, ChevronUp, Eye, EyeOff, Key, AlertTriangle, Check, Loader2, Bell, BellOff, TrendingUp, FlaskConical } from 'lucide-react'
 import * as BybitAPI from '../services/bybit'
-import * as OkxAPI from '../services/okx'
 import * as BinanceAPI from '../services/binance'
-import * as MexcAPI from '../services/mexc'
 import { T as Translations } from '../i18n'
 import { calcKiteGooseTrades } from '../services/signals'
 
 const BYBIT_MAX_PAIRS = 2
 const DEFAULT_MAX_PAIRS = 5
 
-const EXCHANGE_APIS = { bybit: BybitAPI, okx: OkxAPI, binance: BinanceAPI, mexc: MexcAPI }
-const EXCHANGE_LABELS = { bybit: 'Bybit', okx: 'OKX', binance: 'Binance', mexc: 'MEXC' }
-const EXCHANGE_RECOMMENDED = { bybit: true, okx: false, binance: false, mexc: false }
-const EXCHANGE_MAX_PAIRS = { bybit: BYBIT_MAX_PAIRS, okx: DEFAULT_MAX_PAIRS, binance: DEFAULT_MAX_PAIRS, mexc: DEFAULT_MAX_PAIRS }
+const EXCHANGE_APIS = { bybit: BybitAPI, binance: BinanceAPI }
+const EXCHANGE_LABELS = { bybit: 'Bybit', binance: 'Binance' }
+const EXCHANGE_RECOMMENDED = { bybit: true, binance: false }
+const EXCHANGE_MAX_PAIRS = { bybit: BYBIT_MAX_PAIRS, binance: DEFAULT_MAX_PAIRS }
 
 const LEVERAGE = 1
 const POLL_INTERVAL = 2 * 60 * 1000 // 2 minutes
@@ -30,9 +28,7 @@ const INITIAL_EXC_STATE = {
 function makeInitialExcState() {
   return {
     bybit: { ...INITIAL_EXC_STATE, pairStates: {}, logs: [] },
-    okx: { ...INITIAL_EXC_STATE, pairStates: {}, logs: [] },
     binance: { ...INITIAL_EXC_STATE, pairStates: {}, logs: [] },
-    mexc: { ...INITIAL_EXC_STATE, pairStates: {}, logs: [] },
   }
 }
 
@@ -40,11 +36,7 @@ function makeInitialExcState() {
 // paperState shape per pairKey:
 // { position, entry, qty, realizedPnl, trades: [{side, entry, exit, pnl, ts}], amount, price, seeded }
 
-function makePaperState() {
-  return {} // pairKey → paperPairState
-}
-
-export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onClearPairs, open, onToggleOpen, activeTab: activeTabProp, onTabChange, t: tProp }) {
+export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open, onToggleOpen, activeTab: activeTabProp, onTabChange, t: tProp }) {
   const t = tProp || Translations.en
 
   const [_open, _setOpen] = useState(false)
@@ -57,128 +49,19 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
   const activeTab = activeTabProp !== undefined ? activeTabProp : _activeTab
   const setActiveTab = onTabChange !== undefined ? onTabChange : _setActiveTab
 
-  // Inner panel tab: 'live' | 'paper' | 'server'
+  // Inner panel tab: 'live' | 'paper'
   const [botView, setBotView] = useState('live')
 
   // ── Tab info tooltips ────────────────────────────────────────────────────────
   const [novaTabTip, setNovaTabTip] = useState(null)
   const novaLiveTabRef   = useRef(null)
   const novaDemoTabRef   = useRef(null)
-  const novaServerTabRef = useRef(null)
-
-  // ── Server Bot connection ────────────────────────────────────────────────────
-  // The user can point this at their VPS (e.g. http://178.104.16.12:3004)
-  // The server bot runs 24/7 independently of this browser.
-  const [serverUrl, setServerUrl] = useState(() => localStorage.getItem('hitrun_server_url') || '')
-  const [serverUrlInput, setServerUrlInput] = useState(() => localStorage.getItem('hitrun_server_url') || '')
-  const [serverState, setServerState] = useState(null)  // full state from /status
-  const [serverConnected, setServerConnected] = useState(false)
-  const [serverConnecting, setServerConnecting] = useState(false)
-  const [serverError, setServerError] = useState(null)
-  const [serverStarting, setServerStarting] = useState(false)
-  const serverPollRef = useRef(null)
-
-  const fetchServerStatus = useCallback(async (url) => {
-    if (!url) return
-    try {
-      const res = await fetch(`${url.replace(/\/$/, '')}/status`)
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      const data = await res.json()
-      setServerState(data.state)
-      setServerConnected(true)
-      setServerError(null)
-    } catch (e) {
-      setServerConnected(false)
-      setServerError(e.message)
-    }
-  }, [])
-
-  // Poll server status every 10s when server view is active
-  useEffect(() => {
-    if (botView !== 'server' || !serverUrl) return
-    fetchServerStatus(serverUrl)
-    serverPollRef.current = setInterval(() => fetchServerStatus(serverUrl), 10000)
-    return () => { clearInterval(serverPollRef.current); serverPollRef.current = null }
-  }, [botView, serverUrl, fetchServerStatus])
-
-  const handleConnectServer = async () => {
-    const url = serverUrlInput.trim()
-    if (!url) return
-    setServerConnecting(true)
-    setServerError(null)
-    try {
-      const res = await fetch(`${url.replace(/\/$/, '')}/status`)
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      const data = await res.json()
-      setServerState(data.state)
-      setServerConnected(true)
-      setServerUrl(url)
-      localStorage.setItem('hitrun_server_url', url)
-    } catch (e) {
-      setServerError(`Cannot connect: ${e.message}`)
-      setServerConnected(false)
-    } finally {
-      setServerConnecting(false)
-    }
-  }
-
-  const handleServerStart = async () => {
-    if (!serverUrl) return
-    const bybitKey    = localStorage.getItem('bybit_key')
-    const bybitSecret = localStorage.getItem('bybit_secret')
-    if (!bybitKey || !bybitSecret) {
-      setServerError('No Bybit API keys — connect keys in the Live tab first')
-      return
-    }
-    const pairs = (hitrunBotPairsByExchange?.bybit || [])
-    if (pairs.length === 0) {
-      setServerError('No pairs added — add pairs via coin cards first')
-      return
-    }
-    setServerStarting(true)
-    setServerError(null)
-    try {
-      const payload = {
-        bybit_key:    bybitKey,
-        bybit_secret: bybitSecret,
-        pairs: pairs.map(p => ({ symbol: p.symbol, leverage: p.leverage, amount: p.amount })),
-        notif_enabled:   notifEnabled,
-        notif_type:      notifType,
-        tg_token:        tgBotToken,
-        tg_chat_id:      tgChatId,
-        discord_webhook: discordWebhook,
-      }
-      const res = await fetch(`${serverUrl.replace(/\/$/, '')}/start`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
-      const data = await res.json()
-      if (!data.ok) throw new Error(data.error || 'Start failed')
-      setServerState(data.state)
-    } catch (e) {
-      setServerError(e.message)
-    } finally {
-      setServerStarting(false)
-    }
-  }
-
-  const handleServerStop = async () => {
-    if (!serverUrl) return
-    try {
-      const res = await fetch(`${serverUrl.replace(/\/$/, '')}/stop`, { method: 'POST' })
-      const data = await res.json()
-      if (data.state) setServerState(data.state)
-    } catch (e) {
-      setServerError(e.message)
-    }
-  }
 
   const [excState, setExcState] = useState(() => makeInitialExcState())
 
-  const intervalsRef = useRef({ bybit: null, okx: null, binance: null, mexc: null })
-  const pairStatesRefs = useRef({ bybit: {}, okx: {}, binance: {}, mexc: {} })
-  const balanceRefs = useRef({ bybit: null, okx: null, binance: null, mexc: null })
+  const intervalsRef = useRef({ bybit: null, binance: null })
+  const pairStatesRefs = useRef({ bybit: {}, binance: {} })
+  const balanceRefs = useRef({ bybit: null, binance: null })
   const logsEndRef = useRef(null)
 
   const [showTrackRecord, setShowTrackRecord] = useState(false)
@@ -200,16 +83,13 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
   const [apiSetupExchange, setApiSetupExchange] = useState('bybit')
   const [apiKey, setApiKey] = useState('')
   const [apiSecret, setApiSecret] = useState('')
-  const [okxPassphrase, setOkxPassphrase] = useState('')
   const [showKey, setShowKey] = useState(false)
   const [showSec, setShowSec] = useState(false)
-  const [showPass, setShowPass] = useState(false)
   const [verifying, setVerifying] = useState(false)
   const [verifyError, setVerifyError] = useState(null)
   const [verified, setVerified] = useState(false)
 
   const [showNotifSetup, setShowNotifSetup] = useState(false)
-  const [notifType, setNotifType] = useState(() => localStorage.getItem('hitrun_notif_type') || 'telegram')
   const [tgBotToken, setTgBotToken] = useState(() => localStorage.getItem('hitrun_notif_tg_token') || '')
   const [tgChatId, setTgChatId] = useState(() => localStorage.getItem('hitrun_notif_tg_chatid') || '')
   const [discordWebhook, setDiscordWebhook] = useState(() => localStorage.getItem('hitrun_notif_discord_webhook') || '')
@@ -220,7 +100,6 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
   // ── Paper / backtest state ───────────────────────────────────────────────────
   const [paperAmounts, setPaperAmounts] = useState({}) // pairKey → string amount (overrides auto-split)
   const [paperStartingBalance, setPaperStartingBalance] = useState('1000') // total balance to split across pairs
-  const [paperExchange, setPaperExchange] = useState('bybit') // which exchange to pull klines from
   const paperIntervalRef = useRef(null)
 
   const notifConfigured = notifEnabled && (
@@ -228,47 +107,41 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
   )
 
   const hasKeysForExchange = (ex) => {
-    if (ex === 'okx') return !!(localStorage.getItem('okx_key') && localStorage.getItem('okx_secret') && localStorage.getItem('okx_passphrase'))
     if (ex === 'binance') return !!(localStorage.getItem('bnb_key') && localStorage.getItem('bnb_secret'))
     return !!(localStorage.getItem('bybit_key') && localStorage.getItem('bybit_secret'))
   }
 
   const novaBotPairs = (hitrunBotPairsByExchange || {})[activeTab] || []
-  const pairCount = novaBotPairs.length
   const MAX_PAIRS = EXCHANGE_MAX_PAIRS[activeTab]
 
   // Demo uses only the Bybit pairs (demo always polls Bybit)
-  const uniquePaperPairs = (hitrunBotPairsByExchange || {}).bybit || []
+  const uniquePaperPairs = useMemo(() => (hitrunBotPairsByExchange || {}).bybit || [], [hitrunBotPairsByExchange])
 
   useEffect(() => { balanceRefs.current.bybit = excState.bybit.balance }, [excState.bybit.balance])
-  useEffect(() => { balanceRefs.current.okx = excState.okx.balance }, [excState.okx.balance])
   useEffect(() => { balanceRefs.current.binance = excState.binance.balance }, [excState.binance.balance])
-  useEffect(() => { balanceRefs.current.mexc = excState.mexc.balance }, [excState.mexc.balance])
 
   useEffect(() => { pairStatesRefs.current.bybit = excState.bybit.pairStates }, [excState.bybit.pairStates])
-  useEffect(() => { pairStatesRefs.current.okx = excState.okx.pairStates }, [excState.okx.pairStates])
   useEffect(() => { pairStatesRefs.current.binance = excState.binance.pairStates }, [excState.binance.pairStates])
-  useEffect(() => { pairStatesRefs.current.mexc = excState.mexc.pairStates }, [excState.mexc.pairStates])
 
-  useEffect(() => { logsEndRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [excState.bybit.logs, excState.okx.logs, excState.binance.logs, excState.mexc.logs, activeTab])
+  useEffect(() => { logsEndRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [excState.bybit.logs, excState.binance.logs, activeTab])
 
   useEffect(() => {
     const intervals = {}
-    for (const ex of ['bybit', 'okx', 'binance', 'mexc']) {
+    for (const ex of ['bybit', 'binance']) {
       if (!excState[ex].running || !hasKeysForExchange(ex)) continue
       const API = EXCHANGE_APIS[ex]
       const fetchBal = async () => {
         try {
           const bal = await API.getWalletBalance()
           setExcState(prev => ({ ...prev, [ex]: { ...prev[ex], balance: bal } }))
-        } catch {}
+        } catch { /* balance refresh retries on the next interval */ }
       }
       fetchBal()
       intervals[ex] = setInterval(fetchBal, 30000)
     }
     return () => { for (const iv of Object.values(intervals)) clearInterval(iv) }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [excState.bybit.running, excState.okx.running, excState.binance.running])
+  }, [excState.bybit.running, excState.binance.running])
 
   useEffect(() => () => {
     for (const iv of Object.values(intervalsRef.current)) clearInterval(iv)
@@ -349,20 +222,12 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
 
   const handleSaveKeys = async () => {
     if (!apiKey.trim() || !apiSecret.trim()) return
-    if (apiSetupExchange === 'okx' && !okxPassphrase.trim()) return
     setVerifying(true)
     setVerifyError(null)
     const API = EXCHANGE_APIS[apiSetupExchange]
-    if (apiSetupExchange === 'okx') {
-      localStorage.setItem('okx_key', apiKey.trim())
-      localStorage.setItem('okx_secret', apiSecret.trim())
-      localStorage.setItem('okx_passphrase', okxPassphrase.trim())
-    } else if (apiSetupExchange === 'binance') {
+    if (apiSetupExchange === 'binance') {
       localStorage.setItem('bnb_key', apiKey.trim())
       localStorage.setItem('bnb_secret', apiSecret.trim())
-    } else if (apiSetupExchange === 'mexc') {
-      localStorage.setItem('mexc_key', apiKey.trim())
-      localStorage.setItem('mexc_secret', apiSecret.trim())
     } else {
       localStorage.setItem('bybit_key', apiKey.trim())
       localStorage.setItem('bybit_secret', apiSecret.trim())
@@ -377,12 +242,8 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
       setTimeout(() => { setShowApiSetup(false); setVerified(false) }, 1000)
     } catch (e) {
       setVerifyError(e.message)
-      if (apiSetupExchange === 'okx') {
-        localStorage.removeItem('okx_key'); localStorage.removeItem('okx_secret'); localStorage.removeItem('okx_passphrase')
-      } else if (apiSetupExchange === 'binance') {
+      if (apiSetupExchange === 'binance') {
         localStorage.removeItem('bnb_key'); localStorage.removeItem('bnb_secret')
-      } else if (apiSetupExchange === 'mexc') {
-        localStorage.removeItem('mexc_key'); localStorage.removeItem('mexc_secret')
       } else {
         localStorage.removeItem('bybit_key'); localStorage.removeItem('bybit_secret')
       }
@@ -555,7 +416,6 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
           const qty = Math.max(inst.minQty, Math.floor(rawQty / inst.qtyStep) * inst.qtyStep)
           const qtyDecimals = String(inst.qtyStep).split('.')[1]?.length || 0
           const qtyStr = qty.toFixed(qtyDecimals)
-          const tickDec = String(inst.tickSize).split('.')[1]?.length || 2
 
           const side = strategyPos  // 'LONG' or 'SHORT'
           const orderSide = side === 'LONG' ? 'Buy' : 'Sell'
@@ -599,7 +459,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
           const updated = { ...paperStateRef.current[pairKey], price: livePrice }
           paperStateRef.current[pairKey] = updated
           setPaperState(prev => ({ ...prev, [pairKey]: updated }))
-        } catch {}
+        } catch { /* live price refresh retries on the next interval */ }
         await sleep(200)
       }
     }
@@ -808,7 +668,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
   const activeRealizedPnl = activeExcState.realizedPnl
   const activeStartBalance = activeExcState.startBalance
 
-  const anyRunning = excState.bybit.running || excState.okx.running || excState.binance.running || excState.mexc.running
+  const anyRunning = excState.bybit.running || excState.binance.running
 
   const [expanded, setExpanded] = useState(null)
 
@@ -936,51 +796,21 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
               <span ref={novaDemoTabRef} className="text-[#444] text-[9px] cursor-help select-none ml-0.5" style={{ fontStyle: 'normal' }}
                 onMouseEnter={() => setNovaTabTip('demo')} onMouseLeave={() => setNovaTabTip(null)}>ⓘ</span>
             </button>
-            {/* VPS */}
-            <button
-              onClick={() => { setBotView('server'); setShowApiSetup(false); setShowNotifSetup(false) }}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-[10px] font-bold uppercase transition-colors border-b-2 ${botView === 'server' ? 'border-[#22d3ee] text-[#22d3ee]' : 'border-transparent text-[#444] hover:text-[#888]'}`}
-            >
-              <Server size={9} /> {t.botVpsTab}
-              {serverConnected && <span className="w-1.5 h-1.5 rounded-full bg-[#22d3ee] flex-shrink-0" />}
-              <span ref={novaServerTabRef} className="text-[#444] text-[9px] cursor-help select-none ml-0.5" style={{ fontStyle: 'normal' }}
-                onMouseEnter={() => setNovaTabTip('server')} onMouseLeave={() => setNovaTabTip(null)}>ⓘ</span>
-            </button>
             {/* Tab tooltips */}
             {novaTabTip && (() => {
-              const refMap = { live: novaLiveTabRef, demo: novaDemoTabRef, server: novaServerTabRef }
+              const refMap = { live: novaLiveTabRef, demo: novaDemoTabRef }
               const ref = refMap[novaTabTip]
               if (!ref?.current) return null
-              const r = ref.current.getBoundingClientRect()
               const tips = {
                 live:   'Trades with real money using your exchange API keys. Polls every 2 minutes for NOVA signals.',
                 demo:   'Simulates trades without real money. Uses Bybit market data to paper trade NOVA signals.',
-                server: null,
               }
               return (
                 <div
                   className="fixed z-[9999] w-80 bg-[#111] border border-[#2a2a2a] rounded-lg p-3 shadow-xl pointer-events-none"
                   style={{ top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }}
                 >
-                  {novaTabTip !== 'server' && <p className="text-[#aaa] text-[9px] leading-relaxed">{tips[novaTabTip]}</p>}
-                  {novaTabTip === 'server' && (
-                    <div className="space-y-2">
-                      <p className="text-white text-[10px] font-bold">{t.vpsTitle}</p>
-                      <p className="text-[#aaa] text-[9px] leading-relaxed">{'Run NOVA bot 24/7 on your own VPS server. Trades independently of this browser.'}</p>
-                      <div className="border-t border-[#222] pt-2 space-y-1.5">
-                        <p className="text-[#f59e0b] text-[9px] font-bold uppercase tracking-wider">{t.vpsSetupTitle}</p>
-                        <div className="space-y-1">
-                          <p className="text-[#aaa] text-[9px]"><span className="text-white font-bold">{t.vpsStep1}</span> {t.vpsStep1Desc}</p>
-                          <p className="text-[#aaa] text-[9px]"><span className="text-white font-bold">{t.vpsStep2}</span> {t.vpsStep2Desc}</p>
-                          <p className="text-[#555] text-[9px] font-mono bg-[#0a0a0a] rounded px-2 py-1">curl -fsSL https://deb.nodesource.com/setup_20.x | bash -<br/>apt install -y nodejs</p>
-                          <p className="text-[#aaa] text-[9px]"><span className="text-white font-bold">{t.vpsStep3}</span> {t.vpsBotStep3Desc('hitrun-bot.js', 'signals-node.js')}</p>
-                          <p className="text-[#aaa] text-[9px]"><span className="text-white font-bold">{t.vpsStep4}</span> {t.vpsStep4Desc}</p>
-                          <p className="text-[#555] text-[9px] font-mono bg-[#0a0a0a] rounded px-2 py-1">node hitrun-bot.js</p>
-                          <p className="text-[#aaa] text-[9px]"><span className="text-white font-bold">{t.vpsStep5}</span> {t.vpsBotStep5Desc('http://YOUR_IP:3004')}</p>
-                        </div>
-                      </div>
-                    </div>
-                  )}
+                  <p className="text-[#aaa] text-[9px] leading-relaxed">{tips[novaTabTip]}</p>
                 </div>
               )
             })()}
@@ -991,7 +821,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
             <>
               {/* Exchange Tab Bar */}
               <div className="flex border-b border-[#1a1a1a]">
-                {['bybit', 'okx', 'binance', 'mexc'].map(ex => (
+                {['bybit', 'binance'].map(ex => (
                   <button
                     key={ex}
                     onClick={() => { setActiveTab(ex); setExpanded(null) }}
@@ -1089,10 +919,10 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
                     <span className="text-white font-bold text-xs">{t.botConnectApi}</span>
                   </div>
                   <div className="flex gap-1.5 mb-3">
-                    {['bybit', 'okx', 'binance', 'mexc'].map(ex => (
+                    {['bybit', 'binance'].map(ex => (
                       <button
                         key={ex}
-                        onClick={() => { setApiSetupExchange(ex); setApiKey(''); setApiSecret(''); setOkxPassphrase(''); setVerifyError(null) }}
+                        onClick={() => { setApiSetupExchange(ex); setApiKey(''); setApiSecret(''); setVerifyError(null) }}
                         className={`flex-1 py-1.5 rounded-lg text-[10px] font-bold border transition-colors uppercase ${apiSetupExchange === ex ? 'border-[#3b82f6] text-[#3b82f6] bg-[#3b82f611]' : 'border-[#222] text-[#555] hover:border-[#444] hover:text-[#888]'}`}
                       >
                         {EXCHANGE_LABELS[ex]}
@@ -1103,12 +933,6 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
                     <p className="text-[#ccc] font-bold text-[11px] mb-1">{t.botExchangeApiKeys}</p>
                     <p>{t.botExchangeApiDesc}</p>
                   </div>
-                  {apiSetupExchange === 'mexc' && (
-                    <div className="bg-[#ff000011] border border-[#ff444444] rounded-xl p-3 mb-3">
-                      <p className="text-[#ff4444] font-bold text-[10px] mb-1">⚠ MEXC — API Trading Not Available</p>
-                      <p className="text-[#ff6666] text-[9px] leading-relaxed">Due to a current limitation of the MEXC API, trading is not possible from this platform. Keys can be saved but will have no effect.</p>
-                    </div>
-                  )}
                   <div className="space-y-2 mb-3">
                     <div>
                       <label className="block text-[#555] text-[9px] mb-1 uppercase tracking-wider">{t.botApiKeyLabel}</label>
@@ -1134,20 +958,6 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
                         </button>
                       </div>
                     </div>
-                    {apiSetupExchange === 'okx' && (
-                      <div>
-                        <label className="block text-[#555] text-[9px] mb-1 uppercase tracking-wider">{t.botPassphraseLabel}</label>
-                        <div className="relative">
-                          <input type={showPass ? 'text' : 'password'} value={okxPassphrase} onChange={e => setOkxPassphrase(e.target.value)}
-                            placeholder={t.botOkxPassPlaceholder}
-                            className="w-full bg-[#0d0d0d] border border-[#222] rounded-lg px-3 py-2 text-white text-xs outline-none focus:border-[#3b82f6] transition-colors pr-8"
-                          />
-                          <button onClick={() => setShowPass(v => !v)} className="absolute right-2 top-2 text-[#444] hover:text-white">
-                            {showPass ? <EyeOff size={12} /> : <Eye size={12} />}
-                          </button>
-                        </div>
-                      </div>
-                    )}
                   </div>
                   {verifyError && (
                     <div className="flex items-center gap-1.5 text-[#ff0000] text-[10px] mb-2 bg-[#ff000011] rounded-lg px-2.5 py-1.5">
@@ -1157,7 +967,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
                   <div className="flex gap-2">
                     <button
                       onClick={handleSaveKeys}
-                      disabled={verifying || !apiKey.trim() || !apiSecret.trim() || (apiSetupExchange === 'okx' && !okxPassphrase.trim())}
+                      disabled={verifying || !apiKey.trim() || !apiSecret.trim()}
                       className="flex-1 flex items-center justify-center gap-1.5 bg-[#3b82f6] hover:bg-[#059669] disabled:opacity-40 text-white font-bold py-2 rounded-lg transition-colors text-xs"
                     >
                       {verifying ? <Loader2 size={12} className="animate-spin" /> : verified ? <Check size={12} /> : <Key size={12} />}
@@ -1451,7 +1261,6 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
                       const lev = pair.leverage ?? LEVERAGE
                       const totalBal = parseFloat(paperStartingBalance) || 1000
                       const autoAmt = totalBal / uniquePaperPairs.length
-                      const amount = paperAmounts[pairKey] ?? String(autoAmt.toFixed(2))
                       const trendColor = ps.color === true ? '#05a70a' : ps.color === false ? '#ff0000' : '#333'
                       const unrealPnl = (ps.position && ps.entry && ps.price && ps.qty)
                         ? (ps.position === 'LONG' ? ps.qty * (ps.price - ps.entry) : ps.qty * (ps.entry - ps.price))
@@ -1565,199 +1374,6 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, onCl
             </>
           )}
 
-          {/* ── VPS SERVER BOT VIEW ── */}
-          {botView === 'server' && (
-            <>
-              {/* Connection panel */}
-              <div className="p-4 border-b border-[#1a1a1a] space-y-2">
-                <div className="flex items-center gap-2 mb-1">
-                  {serverConnected
-                    ? <Wifi size={12} className="text-[#22d3ee]" />
-                    : <WifiOff size={12} className="text-[#444]" />}
-                  <span className="text-white font-bold text-xs">{t.botVpsServerBot}</span>
-                  {serverConnected && <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-[#22d3ee22] text-[#22d3ee] font-bold">{t.botConnectedBadge}</span>}
-                </div>
-                <div className="text-[#555] text-[9px] mb-2">
-                  {t.botVpsDesc}
-                </div>
-                <div className="flex gap-1.5">
-                  <input
-                    type="text"
-                    value={serverUrlInput}
-                    onChange={e => setServerUrlInput(e.target.value)}
-                    placeholder="http://178.104.16.12:3004"
-                    className="flex-1 bg-[#0d0d0d] border border-[#222] rounded-lg px-3 py-1.5 text-white text-[10px] outline-none focus:border-[#22d3ee] transition-colors"
-                  />
-                  <button
-                    onClick={handleConnectServer}
-                    disabled={serverConnecting || !serverUrlInput.trim()}
-                    className="px-3 py-1.5 bg-[#22d3ee22] hover:bg-[#22d3ee33] border border-[#22d3ee44] text-[#22d3ee] disabled:opacity-40 rounded-lg text-[10px] font-bold transition-colors"
-                  >
-                    {serverConnecting ? <Loader2 size={10} className="animate-spin" /> : t.botConnectBtn}
-                  </button>
-                </div>
-                {serverError && (
-                  <div className="flex items-center gap-1.5 text-[#ff4444] text-[9px] bg-[#ff000011] rounded-lg px-2.5 py-1.5">
-                    <AlertTriangle size={10} /> {serverError}
-                  </div>
-                )}
-              </div>
-
-              {/* Server bot status */}
-              {serverConnected && serverState && (
-                <>
-                  {/* Stats */}
-                  <div className="px-4 py-2.5 border-b border-[#1a1a1a] space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[#444] text-[10px] uppercase tracking-wider">{t.botStatusLabel}</span>
-                      <span className={`text-[10px] font-bold ${serverState.running ? 'text-[#22d3ee]' : 'text-[#555]'}`}>
-                        {serverState.running ? t.botStatusRunning : t.botStatusStopped}
-                      </span>
-                    </div>
-                    {serverState.startBalance && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-[#444] text-[10px] uppercase tracking-wider">Balance</span>
-                        <span className="text-white text-xs font-bold">${(serverState.currentBalance ?? serverState.startBalance)?.toFixed(2)}</span>
-                      </div>
-                    )}
-                    {serverState.realizedPnl !== 0 && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-[#444] text-[10px] uppercase tracking-wider">Realized PnL</span>
-                        <span className="text-xs font-bold" style={{ color: serverState.realizedPnl >= 0 ? '#22d3ee' : '#ff0000' }}>
-                          {serverState.realizedPnl >= 0 ? '+' : ''}${serverState.realizedPnl?.toFixed(4)}
-                        </span>
-                      </div>
-                    )}
-                    {serverState.lastPollAt && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-[#444] text-[10px] uppercase tracking-wider">{t.botLastPoll}</span>
-                        <span className="text-[#555] text-[9px]">{new Date(serverState.lastPollAt).toLocaleTimeString()}</span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Pair states */}
-                  {Object.keys(serverState.pairStates || {}).length > 0 && (
-                    <div className="flex-1 overflow-y-auto divide-y divide-[#111]">
-                      {Object.entries(serverState.pairStates).map(([symbol, ps]) => {
-                        const pairCfg    = (serverState.pairs || []).find(p => p.symbol === symbol) || {}
-                        const numPairs   = (serverState.pairs || []).length || 1
-                        const bal        = serverState.currentBalance ?? serverState.startBalance ?? 0
-                        const allocAmt   = pairCfg.amount ? pairCfg.amount : (bal > 0 ? bal / numPairs : null)
-                        const trendColor = ps.color === true ? '#05a70a' : ps.color === false ? '#ff0000' : '#444'
-                        const kiteLabel  = ps.color === true ? 'Green' : ps.color === false ? 'Red' : 'Neutral'
-                        const unrealPnl = (ps.position && ps.entry && ps.price && ps.totalQty)
-                          ? (ps.position === 'LONG'
-                              ? ps.totalQty * (ps.price - ps.entry)
-                              : ps.totalQty * (ps.entry - ps.price))
-                          : null
-                        const pnlPct = (unrealPnl !== null && ps.entry && ps.totalQty)
-                          ? (unrealPnl / (ps.totalQty * ps.entry)) * 100 * (pairCfg.leverage || 10)
-                          : null
-                        const realPnl = ps.realizedPnl || 0
-                        return (
-                          <div key={symbol} className="px-3 py-2.5">
-                            {/* Row 1: name + color dot + position badge + unreal PnL */}
-                            <div className="flex items-center gap-2">
-                              <span className="text-white text-xs font-bold">{symbol.replace('USDT','')}</span>
-                              <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: trendColor }} title={kiteLabel} />
-                              {ps.color === false && !ps.position && (
-                                <span className="text-[9px] text-[#555]">{'Red trend'}</span>
-                              )}
-                              {ps.color === true && !ps.position && (
-                                <span className="text-[9px] text-[#555]">{'Green trend'}</span>
-                              )}
-                              {ps.position && (
-                                <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${ps.position === 'LONG' ? 'bg-[#05a70a22] text-[#05a70a]' : 'bg-[#ff000022] text-[#ff0000]'}`}>
-                                  {ps.position}
-                                </span>
-                              )}
-                              {unrealPnl !== null && (
-                                <span className="ml-auto text-[10px] font-bold tabular-nums" style={{ color: unrealPnl >= 0 ? '#22d3ee' : '#ff4444' }}>
-                                  {unrealPnl >= 0 ? '+' : ''}${unrealPnl.toFixed(3)}
-                                  {pnlPct !== null && <span className="text-[9px] ml-1 opacity-70">({pnlPct >= 0 ? '+' : ''}{pnlPct.toFixed(1)}%)</span>}
-                                </span>
-                              )}
-                            </div>
-                            {/* Row 2: leverage · sl · allocation · entry · now */}
-                            <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[9px] text-[#444]">
-                              {pairCfg.leverage && <span className="text-[#555]">{pairCfg.leverage}x</span>}
-                              <span className="text-[#3b82f688]">signal exit</span>
-                              {allocAmt != null && <span className="text-[#555]">${allocAmt.toFixed(2)} alloc</span>}
-                              {ps.entry         && <span>entry ${ps.entry?.toFixed(4)}</span>}
-                              {ps.price         && <span>now ${ps.price?.toFixed(4)}</span>}
-                              {realPnl !== 0    && (
-                                <span className="ml-auto" style={{ color: realPnl >= 0 ? '#22d3ee88' : '#ff444488' }}>
-                                  realized {realPnl >= 0 ? '+' : ''}${realPnl.toFixed(3)}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  )}
-
-                  {/* Server bot logs */}
-                  {(serverState.logs || []).length > 0 && (
-                    <div className="border-t border-[#1a1a1a] max-h-32 overflow-y-auto bg-[#080808]">
-                      <div className="px-3 py-1.5 sticky top-0 bg-[#080808] z-10">
-                        <span className="text-[#333] text-[8px] uppercase tracking-wider font-bold">{t.botServerLog}</span>
-                      </div>
-                      <div className="px-3 pb-2 space-y-0.5">
-                        {[...(serverState.logs || [])].reverse().slice(0, 50).map((log, i) => (
-                          <div key={i} className="flex items-start gap-1.5 text-[9px]">
-                            <span className="text-[#2a2a2a] flex-shrink-0 tabular-nums">{typeof log.ts === 'number' ? new Date(log.ts).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'}) : log.ts}</span>
-                            <span style={{
-                              color: log.type === 'success' ? '#05a70a'
-                                : log.type === 'error'  ? '#ff4444'
-                                : log.type === 'long'   ? '#3b82f6'
-                                : log.type === 'short'  ? 'var(--amber)'
-                                : log.type === 'trade'  ? '#22d3ee'
-                                : '#444'
-                            }}>{log.msg}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Start/Stop footer */}
-                  <div className="px-4 py-3 border-t border-[#1a1a1a]">
-                    {serverState.running ? (
-                      <button
-                        onClick={handleServerStop}
-                        className="w-full flex items-center justify-center gap-2 bg-[#1a1a1a] hover:bg-[#ff000022] border border-[#333] hover:border-[#ff0000] text-[#888] hover:text-[#ff0000] font-bold py-2 rounded-xl transition-all text-xs"
-                      >
-                        <Square size={12} /> {t.botStopServerBot}
-                      </button>
-                    ) : (
-                      <button
-                        onClick={handleServerStart}
-                        disabled={serverStarting}
-                        className="w-full flex items-center justify-center gap-2 bg-[#22d3ee] hover:bg-[#06b6d4] disabled:opacity-40 text-[#111] font-bold py-2 rounded-xl transition-all text-xs"
-                      >
-                        {serverStarting ? <Loader2 size={12} className="animate-spin" /> : <Play size={12} />}
-                        {serverStarting ? 'Starting...' : t.botStartServerBot}
-                      </button>
-                    )}
-                    <p className="text-[#333] text-[8px] mt-1.5 text-center">
-                      {'Uses your saved Bybit API keys'}
-                    </p>
-                  </div>
-                </>
-              )}
-
-              {/* Not yet connected placeholder */}
-              {!serverConnected && (
-                <div className="flex-1 flex flex-col items-center justify-center p-6 text-center">
-                  <Server size={28} className="text-[#222] mb-3" />
-                  <p className="text-[#444] text-xs mb-1">{t.botNotConnected}</p>
-                  <p className="text-[#333] text-[10px]">{t.botVpsConnectInstr(3004)}</p>
-                </div>
-              )}
-            </>
-          )}
 
         </div>
       )}
