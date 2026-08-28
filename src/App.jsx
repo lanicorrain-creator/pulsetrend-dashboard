@@ -619,7 +619,7 @@ function Dashboard() {
                           {t.admin}
                         </button>
                       )}
-                      <button onClick={() => setLanicorOpen(false)} className="text-[#444] hover:text-[#888] transition-colors">
+                      <button onClick={() => setLanicorOpen(false)} title={t.close} aria-label={t.close} className="text-[#444] hover:text-[#888] transition-colors">
                         <X size={14} />
                       </button>
                     </div>
@@ -631,32 +631,32 @@ function Dashboard() {
                       <textarea
                         value={lanicorMsg}
                         onChange={e => setLanicorMsg(e.target.value)}
-                        placeholder="Write a message..."
+                        placeholder={t.writeMessage}
                         className="w-full bg-[#141414] border border-[#222] rounded-lg px-3 py-2 text-[12px] text-white placeholder-[#333] resize-none focus:outline-none focus:border-[#f59e0b44]"
                         rows={3}
                       />
                       <div className="flex items-center justify-between mt-2">
                         <div className="flex gap-1.5">
-                          {[['info', '#3b82f6'], ['warning', '#f59e0b'], ['success', '#05a70a']].map(([t, c]) => (
+                          {[['info', '#3b82f6'], ['warning', '#f59e0b'], ['success', '#05a70a']].map(([kind, c]) => (
                             <button
-                              key={t}
-                              onClick={() => setLanicorType(t)}
+                              key={kind}
+                              onClick={() => setLanicorType(kind)}
                               className="w-5 h-5 rounded-full border-2 transition-all flex items-center justify-center"
-                              style={{ borderColor: lanicorType === t ? c : '#222', background: lanicorType === t ? c + '22' : 'transparent' }}
-                              title={t}
+                              style={{ borderColor: lanicorType === kind ? c : '#222', background: lanicorType === kind ? c + '22' : 'transparent' }}
+                              title={kind === 'warning' ? t.announcementWarning : kind === 'success' ? t.announcementSuccess : t.announcementInfo}
                             >
                               <span className="w-2 h-2 rounded-full" style={{ background: c }} />
                             </button>
                           ))}
                         </div>
                         <div className="flex items-center gap-2">
-                          <button onClick={handleLanicorLogout} className="text-[9px] text-[#333] hover:text-[#666]">Logout</button>
+                          <button onClick={handleLanicorLogout} className="text-[9px] text-[#333] hover:text-[#666]">{t.logout}</button>
                           <button
                             onClick={handleLanicorSend}
                             disabled={!lanicorMsg.trim() || lanicorSending}
                             className="px-3 py-1 rounded-lg bg-[#f59e0b] text-black text-[11px] font-bold hover:bg-[#d97706] transition-colors disabled:opacity-30"
                           >
-                            {lanicorSending ? 'Sending...' : 'Send'}
+                            {lanicorSending ? t.sending : t.send}
                           </button>
                         </div>
                       </div>
@@ -672,11 +672,11 @@ function Dashboard() {
                           value={lanicorAdminInput}
                           onChange={e => setLanicorAdminInput(e.target.value)}
                           onKeyDown={e => e.key === 'Enter' && handleLanicorLogin()}
-                          placeholder="Admin password"
+                          placeholder={t.adminPassword}
                           className="flex-1 bg-[#141414] border border-[#222] rounded-lg px-3 py-1.5 text-[11px] text-white placeholder-[#333] focus:outline-none focus:border-[#f59e0b44]"
                         />
                         <button onClick={handleLanicorLogin} className="px-3 py-1.5 rounded-lg bg-[#f59e0b] text-black text-[11px] font-bold hover:bg-[#d97706]">
-                          Login
+                          {t.login}
                         </button>
                       </div>
                     </div>
@@ -685,7 +685,7 @@ function Dashboard() {
                   {/* Feed */}
                   <div className="max-h-[360px] overflow-y-auto">
                     {lanicorAnnouncements.length === 0 ? (
-                      <div className="px-4 py-8 text-center text-[#333] text-[11px]">No announcements yet</div>
+                      <div className="px-4 py-8 text-center text-[#333] text-[11px]">{t.noAnnouncements}</div>
                     ) : (
                       lanicorAnnouncements.map(a => {
                         const typeColor = a.type === 'warning' ? '#f59e0b' : a.type === 'success' ? '#05a70a' : '#3b82f6'
@@ -705,7 +705,7 @@ function Dashboard() {
                                 <p className="text-[#444] text-[10px] mt-1">{timeStr}</p>
                               </div>
                               {lanicorAdmin && (
-                                <button onClick={() => handleLanicorDelete(a.id)} className="opacity-0 group-hover:opacity-100 text-[#333] hover:text-[#f66] transition-all mt-0.5">
+                                <button onClick={() => handleLanicorDelete(a.id)} title={t.deleteAnnouncement} aria-label={t.deleteAnnouncement} className="opacity-0 group-hover:opacity-100 text-[#333] hover:text-[#f66] transition-all mt-0.5">
                                   <Trash2 size={12} />
                                 </button>
                               )}
@@ -721,6 +721,8 @@ function Dashboard() {
 
             <button
               onClick={() => setShowModal(true)}
+              title={t.openApiSettings}
+              aria-label={t.openApiSettings}
               className="p-2 rounded-xl bg-[#141414] border border-[#222] hover:border-[#444] transition-colors"
             >
               <Key size={15} className="text-[#888]" />
@@ -984,29 +986,29 @@ function Dashboard() {
       {showEasterEgg && (
         <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80" onClick={() => setShowEasterEgg(false)}>
           <div className="relative w-[90vw] max-w-lg bg-[#111] border border-[#333] rounded-2xl p-6 shadow-2xl mx-4 max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-            <button onClick={() => setShowEasterEgg(false)} className="absolute top-3 right-4 text-[#555] hover:text-white text-lg leading-none">×</button>
+            <button onClick={() => setShowEasterEgg(false)} title={t.close} aria-label={t.close} className="absolute top-3 right-4 text-[#555] hover:text-white text-lg leading-none">×</button>
             <div className="flex items-center gap-2 mb-4">
               <span className="text-xl">📖</span>
-              <h2 className="text-white font-bold text-sm">$100 to a Million</h2>
+              <h2 className="text-white font-bold text-sm">{t.bookTitle}</h2>
             </div>
             <div className="space-y-3 text-[11px] leading-relaxed text-[#999]">
-              <p>It goes like this...</p>
-              <p><span className="text-white font-semibold">The First Month:</span> You invest 100 EUR... by the end of the current month, you must make a 12% profit on the invested 100 EUR so that you have 112 EUR at the end of the month.</p>
-              <p><span className="text-white font-semibold">The Second Month:</span> You invest another 100 EUR and, by the end of the month, make a new 12% profit based on the previous profit/investment, so that you have 237 EUR at the end of the month.</p>
-              <p><span className="text-white font-semibold">The Third Month:</span> You repeat this so that at the end of the month you have a total of 337.9 EUR.</p>
-              <p>You do the same for the fifth, sixth, and twelfth months so that at the end of the first year, you have 2,702 EUR.</p>
-              <p>At the beginning of the sixth year, from your monthly investments and profits of 100 EUR, we would have 1,049,949 EUR.</p>
-              <p>If you can afford to invest 1,000 EUR. You would reach a million by the middle of the fourth year.</p>
-              <p>For many 100 EUR a month is a lot of money, but even if you invested only 50 EUR every month, you would still reach a million within six years... but <span className="text-white italic">"One Hundred to a Million"</span> just sounds better.</p>
-              <p className="text-white font-semibold mt-2">Now for the main question...</p>
-              <p className="text-white font-bold">HOW DO I GET A GUARANTEED 12% PER MONTH?</p>
-              <p className="text-white font-semibold">To be honest...</p>
-              <p>Nothing is guaranteed.</p>
-              <p>The market is unpredictable; you don't have time to monitor it; you have children, friends, a job, etc.</p>
-              <p>Personally... I am not a financial advisor with the right to advise anyone on where to invest your hard-earned money. I am a realist: when something sounds too good to be true, it usually is.</p>
-              <p>However, I know that this is the BEST and ONLY way that offers you the possibility of REAL EARNINGS wherever you are... at home, on holiday, in bed, and without the need for prior education or knowledge. Trading enables immediate earning -large earnings - regardless of who you are.</p>
-              <p className="text-white font-semibold">If you are ready for this journey.</p>
-              <p className="text-white font-bold">Welcome to PulseTrend</p>
+              <p>{t.bookIntro}</p>
+              <p><span className="text-white font-semibold">{t.bookMonthOneTitle}</span> {t.bookMonthOne}</p>
+              <p><span className="text-white font-semibold">{t.bookMonthTwoTitle}</span> {t.bookMonthTwo}</p>
+              <p><span className="text-white font-semibold">{t.bookMonthThreeTitle}</span> {t.bookMonthThree}</p>
+              <p>{t.bookYearOne}</p>
+              <p>{t.bookYearSix}</p>
+              <p>{t.bookThousand}</p>
+              <p>{t.bookFifty}</p>
+              <p className="text-white font-semibold mt-2">{t.bookMainQuestion}</p>
+              <p className="text-white font-bold">{t.bookGuaranteedQuestion}</p>
+              <p className="text-white font-semibold">{t.bookHonest}</p>
+              <p>{t.bookNothingGuaranteed}</p>
+              <p>{t.bookReality}</p>
+              <p>{t.bookDisclaimer}</p>
+              <p>{t.bookOpportunity}</p>
+              <p className="text-white font-semibold">{t.bookReady}</p>
+              <p className="text-white font-bold">{t.bookWelcome}</p>
             </div>
             <div className="mt-5 text-center">
               <a
@@ -1015,7 +1017,7 @@ function Dashboard() {
                 rel="noopener noreferrer"
                 className="inline-block bg-[#f59e0b] hover:bg-[#fbbf24] text-black font-bold text-xs px-5 py-2.5 rounded-xl transition-colors duration-200"
               >
-                Get the Book on Amazon →
+                {t.bookAmazon}
               </a>
             </div>
           </div>

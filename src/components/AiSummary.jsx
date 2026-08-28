@@ -37,7 +37,8 @@ Write a concise, professional 3–4 sentence market summary covering:
 3. Key risk factors or areas of caution
 4. A brief trading bias recommendation
 
-Be direct and data-driven. No fluff.`
+Be direct and data-driven. No fluff.
+${t.aiLanguageInstruction}`
 
     try {
       // Try Nxcode SDK streaming
@@ -53,7 +54,7 @@ Be direct and data-driven. No fluff.`
         })
       } else {
         // Fallback: show a local summary without AI
-        const fallback = buildLocalSummary(sentiment, coinData)
+        const fallback = buildLocalSummary(sentiment, coinData, t)
         setText(fallback)
         setLoading(false)
         setDone(true)
@@ -103,14 +104,16 @@ Be direct and data-driven. No fluff.`
   )
 }
 
-function buildLocalSummary(sentiment, coinData) {
+function buildLocalSummary(sentiment, coinData, t) {
   const topBull = (coinData || []).filter(d => d.signal?.allBuy).map(d => d.ticker?.symbol).join(', ')
   const topBear = (coinData || []).filter(d => d.signal?.allSell).map(d => d.ticker?.symbol).join(', ')
-  const trend = sentiment.label
+  const score = `${sentiment.score > 0 ? '+' : ''}${sentiment.score}`
 
-  return `Market sentiment is currently ${trend} with an aggregate score of ${sentiment.score > 0 ? '+' : ''}${sentiment.score}. ` +
-    `${sentiment.breakdown.bulls} out of ${sentiment.breakdown.total} top coins are in a bullish trend structure. ` +
-    (topBull ? `Active LONG signals: ${topBull}. ` : '') +
-    (topBear ? `Active SHORT signals: ${topBear}. ` : '') +
-    `Trade in the direction of the dominant structure and wait for confirmed bar closes before acting on signals.`
+  return [
+    t.aiLocalSentiment(sentiment.label, score),
+    t.aiLocalBulls(sentiment.breakdown.bulls, sentiment.breakdown.total),
+    topBull ? t.aiLocalLongs(topBull) : '',
+    topBear ? t.aiLocalShorts(topBear) : '',
+    t.aiLocalAdvice,
+  ].filter(Boolean).join(' ')
 }

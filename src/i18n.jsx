@@ -347,13 +347,21 @@ export const T = {
     signOut: 'Sign out',
     fetchingLiveData: (sym) => `Fetching live data for ${sym}...`,
     couldNotFetch: (sym) => `Could not fetch data for ${sym}. The pair may not exist on Bybit futures.`,
-    aiGatewayUnavailable: 'AI Gateway not available. Please ensure the Nxcode SDK is loaded.',
-    aiError: (msg) => `Error connecting to AI: ${msg}`,
+    aiGatewayUnavailable: 'AI Gateway is unavailable. Please make sure the Nxcode SDK has loaded.',
+    aiError: (msg) => `Could not connect to AI: ${msg}`,
+    unknownError: 'Unknown error',
+    aiLanguageInstruction: 'Respond entirely in English.',
+    aiReady: 'Understood. I am PulseTrend AI, ready to analyse live data and answer questions about cryptocurrency pairs.',
 
     // AiSummary
     aiMarketSummary: 'AI Market Summary',
     clickToGenerate: 'Click to generate PulseTrend AI analysis',
     analysingMarket: 'Analysing market data...',
+    aiLocalSentiment: (trend, score) => `Market sentiment is currently ${trend}, with an aggregate score of ${score}.`,
+    aiLocalBulls: (bulls, total) => `${bulls} of the ${total} leading coins have a bullish trend structure.`,
+    aiLocalLongs: (coins) => `Active long signals: ${coins}.`,
+    aiLocalShorts: (coins) => `Active short signals: ${coins}.`,
+    aiLocalAdvice: 'Trade in the direction of the dominant market structure and wait for confirmed candle closes before acting on signals.',
 
     // ── Shared bot UI ──────────────────────────────────────────────────────
     botTrendFlip: 'Trend Flip Bot',
@@ -434,6 +442,7 @@ export const T = {
     botStartDemo: 'Start Demo',
     botDemoEntry: 'entry',
     botNotificationTestMessage: 'Test notification — connected successfully!',
+    botFlat: 'flat',
 
     // Bot activity messages
     botLogApiConnected: 'API connected successfully',
@@ -453,6 +462,8 @@ export const T = {
     botLogScanError: (symbol, message) => `${symbol}: scan error — ${message}`,
     botLogPaperSeeded: (symbol, side) => `${symbol}: initial strategy state is ${side}; waiting for the next new signal`,
     botLogPaperFlat: (symbol, price) => `${symbol} $${price}: no position; waiting for a signal`,
+    botLogPaperClosed: (symbol, side, price, pnlPct, pnl) => `${symbol} ${side} closed at $${price} | ${pnlPct}% | ${pnl}`,
+    botLogPaperOpened: (symbol, arrow, side, price, amount, leverage) => `${symbol} ${arrow} ${side} at $${price} | $${amount} × ${leverage}×`,
     botLogRateLimit: (symbol) => `${symbol}: rate limit reached; retries exhausted, skipping this cycle`,
     botLogGenericError: (symbol, message) => `${symbol}: error — ${message}`,
     botLogDemoStarted: 'Demo started — initializing NOVA from closed candles only…',
@@ -460,6 +471,9 @@ export const T = {
     botLogApiError: (message) => `API error: ${message}`,
     botLogNovaStarted: 'NOVA started — monitoring signals and waiting for the first new entry…',
     botLogNovaStopped: 'NOVA stopped',
+    botNotifCloseFailed: (symbol, side) => `${symbol} ${side}: closing failed; the position is still open`,
+    botNotifClosed: (symbol, side, price, pnl, mode = '') => `${symbol} ${side} closed at $${price} | ${pnl}%${mode}`,
+    botNotifOpened: (symbol, side, price, leverage, mode = '') => `${symbol} ${side} opened at $${price} | ${leverage}× leverage${mode}`,
 
 
     // ── CoinCard modals ────────────────────────────────────────────────────
@@ -814,13 +828,21 @@ export const T = {
     signOut: 'Odjava',
     fetchingLiveData: (sym) => `Pridobivam podatke v živo za ${sym}...\n`,
     couldNotFetch: (sym) => `Ni bilo mogoče pridobiti podatkov za ${sym}. Par morda ne obstaja na Bybit terminskih pogodbah.`,
-    aiGatewayUnavailable: 'AI Gateway ni na voljo. Prosimo, preverite, da je Nxcode SDK naložen.',
-    aiError: (msg) => `Napaka pri povezovanju z AI: ${msg}`,
+    aiGatewayUnavailable: 'Prehod AI ni na voljo. Preveri, ali je SDK Nxcode naložen.',
+    aiError: (msg) => `Povezava z AI ni uspela: ${msg}`,
+    unknownError: 'Neznana napaka',
+    aiLanguageInstruction: 'Odgovori v celoti v slovenščini. Uporabi jasno, naravno in strokovno slovensko terminologijo.',
+    aiReady: 'Razumem. Sem PulseTrend AI, pripravljen na analizo podatkov v živo in vprašanja o kriptovalutnih parih.',
 
     // AiSummary
     aiMarketSummary: 'AI tržni povzetek',
     clickToGenerate: 'Klikni za generiranje PulseTrend AI analize',
-    analysingMarket: 'Analiziram tržne podatke...',
+    analysingMarket: 'Analiziranje tržnih podatkov…',
+    aiLocalSentiment: (trend, score) => `Tržno razpoloženje je trenutno ${trend}, skupna ocena pa znaša ${score}.`,
+    aiLocalBulls: (bulls, total) => `${bulls} od ${total} vodilnih kriptovalut ima bikovsko strukturo trenda.`,
+    aiLocalLongs: (coins) => `Aktivni signali za dolgo pozicijo: ${coins}.`,
+    aiLocalShorts: (coins) => `Aktivni signali za kratko pozicijo: ${coins}.`,
+    aiLocalAdvice: 'Trguj v smeri prevladujoče tržne strukture in pred ukrepanjem počakaj na potrjeno zaprtje sveče.',
 
     // ── Shared bot UI ──────────────────────────────────────────────────────
     botTrendFlip: 'Trend Flip Bot',
@@ -901,6 +923,7 @@ export const T = {
     botStartDemo: 'Zaženi predstavitev',
     botDemoEntry: 'vstop',
     botNotificationTestMessage: 'Testno obvestilo — povezava je uspešna!',
+    botFlat: 'brez pozicije',
 
     // Sporočila dnevnika bota
     botLogApiConnected: 'Povezava z API-jem je uspešna',
@@ -920,6 +943,8 @@ export const T = {
     botLogScanError: (symbol, message) => `${symbol}: napaka pri pregledu — ${message}`,
     botLogPaperSeeded: (symbol, side) => `${symbol}: začetno stanje strategije je ${side}; čakanje na naslednji novi signal`,
     botLogPaperFlat: (symbol, price) => `${symbol} $${price}: brez pozicije; čakanje na signal`,
+    botLogPaperClosed: (symbol, side, price, pnlPct, pnl) => `${symbol} ${side} zaprta pri $${price} | ${pnlPct}% | ${pnl}`,
+    botLogPaperOpened: (symbol, arrow, side, price, amount, leverage) => `${symbol} ${arrow} ${side} pri $${price} | $${amount} × ${leverage}×`,
     botLogRateLimit: (symbol) => `${symbol}: dosežena omejitev zahtev; vsi ponovni poskusi so izčrpani, zato je ta cikel preskočen`,
     botLogGenericError: (symbol, message) => `${symbol}: napaka — ${message}`,
     botLogDemoStarted: 'Predstavitev se je začela — NOVA se inicializira samo iz zaključenih sveč…',
@@ -927,6 +952,9 @@ export const T = {
     botLogApiError: (message) => `Napaka API-ja: ${message}`,
     botLogNovaStarted: 'NOVA je zagnana — spremljanje signalov in čakanje na prvi novi vstop…',
     botLogNovaStopped: 'NOVA je ustavljena',
+    botNotifCloseFailed: (symbol, side) => `${symbol} ${side}: zapiranje ni uspelo; pozicija je še vedno odprta`,
+    botNotifClosed: (symbol, side, price, pnl, mode = '') => `${symbol} ${side} zaprta pri $${price} | ${pnl}%${mode}`,
+    botNotifOpened: (symbol, side, price, leverage, mode = '') => `${symbol} ${side} odprta pri $${price} | vzvod ${leverage}×${mode}`,
 
 
     // ── CoinCard modals ────────────────────────────────────────────────────

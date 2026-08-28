@@ -38,6 +38,7 @@ function makeInitialExcState() {
 
 export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open, onToggleOpen, activeTab: activeTabProp, onTabChange, t: tProp }) {
   const t = tProp || Translations.en
+  const sideLabel = (side) => side === 'LONG' ? t.signalLong : side === 'SHORT' ? t.signalShort : t.botFlat
 
   const [_open, _setOpen] = useState(false)
   const isOpen = open !== undefined ? open : _open
@@ -199,7 +200,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
           const res = await fetch(`https://api.telegram.org/bot${tgBotToken}/sendMessage`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ chat_id: tgChatId, text: 'NOVA\nTest notification — connected successfully!', parse_mode: 'HTML' }),
+            body: JSON.stringify({ chat_id: tgChatId, text: `NOVA\n${t.botNotificationTestMessage}`, parse_mode: 'HTML' }),
           })
           const data = await res.json()
           results.push(data.ok)
@@ -208,7 +209,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
           const res = await fetch(discordWebhook, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ content: '**NOVA**\nTest notification — connected successfully!' }),
+            body: JSON.stringify({ content: `**NOVA**\n${t.botNotificationTestMessage}` }),
           })
           results.push(res.ok)
         }
@@ -238,7 +239,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
       setVerified(true)
       const bal = await API.getWalletBalance()
       setExcState(prev => ({ ...prev, [apiSetupExchange]: { ...prev[apiSetupExchange], balance: bal } }))
-      addLog(apiSetupExchange, 'API connected successfully', 'success')
+      addLog(apiSetupExchange, t.botLogApiConnected, 'success')
       setTimeout(() => { setShowApiSetup(false); setVerified(false) }, 1000)
     } catch (e) {
       setVerifyError(e.message)
@@ -285,16 +286,16 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
           if (!ps.position && liveSide) {
             // Exchange has a position we don't know about — adopt it
             updatePairState(ex, pk, s => ({ ...s, position: liveSide, entry: liveEntry, totalQty: liveQty, seeded: true }))
-            addLog(ex, `${pair.symbol} Adopted existing ${liveSide} @ $${liveEntry?.toFixed(4)} from exchange`, 'info')
+            addLog(ex, t.botLogAdopted(pair.symbol, sideLabel(liveSide), liveEntry?.toFixed(4)), 'info')
           } else if (ps.position && !liveSide) {
             // We think there's a position but exchange says no — clear ghost
             // Re-seed so we wait for a NEW signal instead of immediately re-entering
             updatePairState(ex, pk, s => ({ ...s, position: null, entry: null, totalQty: null, seenOnce: false }))
-            addLog(ex, `${pair.symbol} Cleared ghost ${ps.position} — waiting for next NEW signal`, 'warn')
+            addLog(ex, t.botLogGhostCleared(pair.symbol, sideLabel(ps.position)), 'warn')
           }
         }
       } catch (e) {
-        addLog(ex, `Position sync failed: ${e.message} — proceeding with local state`, 'error')
+        addLog(ex, t.botLogPositionSyncFailed(e.message), 'error')
       }
 
       for (const pair of pairs) {
@@ -324,7 +325,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
           if (!prevState.seenOnce) {
             updatePairState(ex, pairKey, ps => ({ ...ps, price, seenOnce: true, seededStrategyPos: strategyPos }))
             if (strategyPos) {
-              addLog(ex, `${pair.symbol} seeded — strategy already in ${strategyPos} | waiting for next NEW signal`, 'info')
+              addLog(ex, t.botLogSeeded(pair.symbol, sideLabel(strategyPos)), 'info')
             }
             continue
           }
@@ -334,7 +335,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
           const waitForNew = seededPos !== null && strategyPos === seededPos && !currentPos
           if (waitForNew) {
             updatePairState(ex, pairKey, ps => ({ ...ps, price }))
-            addLog(ex, `${pair.symbol} $${price.toFixed(4)} — waiting for new signal (seeded: ${seededPos})`, 'info')
+            addLog(ex, t.botLogWaitingSeeded(pair.symbol, price.toFixed(4), sideLabel(seededPos)), 'info')
             continue
           }
           // Seeded pos cleared once strategy goes flat or flips
@@ -357,8 +358,8 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
                 const verifyPos = await API.getPositions(pair.symbol)
                 const stillOpen = verifyPos.find(p => (currentPos === 'LONG' ? p.side === 'Buy' : p.side === 'Sell') && parseFloat(p.size) > 0)
                 if (stillOpen) {
-                  addLog(ex, `${pair.symbol} ${currentPos} close sent but still open — manual check needed`, 'error')
-                  sendNotification(`⚠️ ${pair.symbol} ${currentPos} close FAILED — still open`)
+                  addLog(ex, t.botLogCloseFailed(pair.symbol, sideLabel(currentPos)), 'error')
+                  sendNotification(`⚠️ ${t.botNotifCloseFailed(pair.symbol, sideLabel(currentPos))}`)
                   continue
                 }
                 const revEntry = prevState.entry || price
@@ -368,28 +369,28 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
                 setExcState(prev => ({ ...prev, [ex]: { ...prev[ex], realizedPnl: prev[ex].realizedPnl + revPnlDollar } }))
                 recordTrade(pair.symbol, currentPos, revEntry, price, revPnlDollar, revPnlPct)
                 updatePairState(ex, pairKey, ps => ({ ...ps, position: null, entry: null, totalQty: null }))
-                addLog(ex, `${pair.symbol} ${currentPos} closed @ $${price.toFixed(4)} | ${revPnlPct >= 0 ? '+' : ''}${revPnlPct.toFixed(2)}%`, 'trade')
-                sendNotification(`🛑 ${currentPos} closed\n${pair.symbol} @ $${price.toFixed(4)} | ${revPnlPct >= 0 ? '+' : ''}${revPnlPct.toFixed(2)}%`)
+                addLog(ex, t.botLogClosed(pair.symbol, sideLabel(currentPos), price.toFixed(4), `${revPnlPct >= 0 ? '+' : ''}${revPnlPct.toFixed(2)}`), 'trade')
+                sendNotification(`🛑 ${t.botNotifClosed(pair.symbol, sideLabel(currentPos), price.toFixed(4), `${revPnlPct >= 0 ? '+' : ''}${revPnlPct.toFixed(2)}`)}`)
               } else {
                 // Exchange doesn't have it either — clear ghost
                 updatePairState(ex, pairKey, ps => ({ ...ps, position: null, entry: null, totalQty: null }))
               }
             } catch (e) {
-              addLog(ex, `${pair.symbol} Error closing: ${e.message}`, 'error')
+              addLog(ex, t.botLogErrorClosing(pair.symbol, e.message), 'error')
             }
             continue
           }
 
           // ── CASE 2: Strategy says we should be in a position, and we already are → hold
           if (currentPos && strategyPos) {
-            addLog(ex, `${pair.symbol} $${price.toFixed(4)} — ${currentPos} open | strategy: ${strategyPos}`, 'info')
+            addLog(ex, t.botLogPositionOpen(pair.symbol, price.toFixed(4), sideLabel(currentPos), sideLabel(strategyPos)), 'info')
             continue
           }
 
           // ── CASE 3: No position and strategy says flat → wait
           if (!currentPos && !strategyPos) {
             if (!prevState.seeded) {
-              addLog(ex, `${pair.symbol} Watching — no open trade in strategy`, 'info')
+              addLog(ex, t.botLogWatching(pair.symbol), 'info')
             }
             continue
           }
@@ -401,7 +402,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
           const excBalance = balanceRefs.current[ex]
           const walletBal = excBalance?.availableBalance || excBalance?.totalBalance
           if (!walletBal || walletBal < 1) {
-            addLog(ex, `${pair.symbol} Skipped — no available balance`, 'error')
+            addLog(ex, t.botLogNoBalance(pair.symbol), 'error')
             continue
           }
 
@@ -424,18 +425,18 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
             await API.setLeverage(pair.symbol, pairLeverage)
             await API.placeOrder(pair.symbol, orderSide, qtyStr)
             updatePairState(ex, pairKey, ps => ({ ...ps, position: side, entry: price, totalQty: qty, seeded: true, price }))
-            addLog(ex, `${pair.symbol} ${side} opened @ $${price.toFixed(2)} | ${qtyStr} qty | ${pairLeverage}x | NOVA signal`, side === 'LONG' ? 'long' : 'short')
-            sendNotification(`${side === 'LONG' ? '📈' : '📉'} ${side} opened (NOVA signal)\n${pair.symbol} @ $${price.toFixed(2)} | ${pairLeverage}x leverage`)
-          } catch (e) { addLog(ex, `${pair.symbol} Error opening ${side}: ${e.message}`, 'error') }
+            addLog(ex, t.botLogOpened(pair.symbol, sideLabel(side), price.toFixed(2), qtyStr, pairLeverage), side === 'LONG' ? 'long' : 'short')
+            sendNotification(`${side === 'LONG' ? '📈' : '📉'} ${t.botNotifOpened(pair.symbol, sideLabel(side), price.toFixed(2), pairLeverage)}`)
+          } catch (e) { addLog(ex, t.botLogErrorOpening(pair.symbol, sideLabel(side), e.message), 'error') }
 
         } catch (e) {
-          addLog(ex, `${pair.symbol} scan error: ${e.message}`, 'error')
+          addLog(ex, t.botLogScanError(pair.symbol, e.message), 'error')
         }
         await sleep(2000)
       }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hitrunBotPairsByExchange, addLog, sendNotification, updatePairState])
+  }, [hitrunBotPairsByExchange, addLog, sendNotification, updatePairState, t])
 
   // ── Paper trading state ───────────────────────────────────────────────────────
   const [paperRunning, setPaperRunning]   = useState(false)
@@ -512,7 +513,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
         if (!prevPs.seeded) {
           paperStateRef.current[pairKey] = { ...base, position: null, entry: null, qty: null, realizedPnl: 0, trades: [], seededStrategyPos: strategyPos }
           setPaperState(prev => ({ ...prev, [pairKey]: { ...base, position: null, entry: null, qty: null, realizedPnl: 0, trades: [], seededStrategyPos: strategyPos } }))
-          addPaperLog(`${pairKey.replace('USDT','')} seeded — strategy: ${strategyPos ?? 'flat'} | waiting for next NEW signal`, 'info')
+          addPaperLog(t.botLogPaperSeeded(pairKey.replace('USDT',''), sideLabel(strategyPos)), 'info')
           await sleep(600)
           continue
         }
@@ -522,7 +523,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
         if (seededPos !== null && strategyPos === seededPos && !prevPs.position) {
           paperStateRef.current[pairKey] = base
           setPaperState(prev => ({ ...prev, [pairKey]: base }))
-          addPaperLog(`${pairKey.replace('USDT','')} $${price.toFixed(4)} — waiting for new signal (seeded: ${seededPos})`, 'info')
+          addPaperLog(t.botLogWaitingSeeded(pairKey.replace('USDT',''), price.toFixed(4), sideLabel(seededPos)), 'info')
           await sleep(600)
           continue
         }
@@ -547,8 +548,8 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
           const next = { ...base, position: null, entry: null, qty: null, realizedPnl: realized, trades: tradeList }
           paperStateRef.current[pairKey] = next
           setPaperState(prev => ({ ...prev, [pairKey]: next }))
-          addPaperLog(`${pairKey.replace('USDT','')} ${currentPos} closed @ $${price.toFixed(4)} | ${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(2)}% | ${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}`, pnl >= 0 ? 'trade' : 'error')
-          sendNotification(`🛑 ${pairKey.replace('USDT','')} ${currentPos} closed @ $${price.toFixed(4)} | ${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(2)}% [Demo]`)
+          addPaperLog(t.botLogPaperClosed(pairKey.replace('USDT',''), sideLabel(currentPos), price.toFixed(4), `${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(2)}`, `${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}`), pnl >= 0 ? 'trade' : 'error')
+          sendNotification(`🛑 ${t.botNotifClosed(pairKey.replace('USDT',''), sideLabel(currentPos), price.toFixed(4), `${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(2)}`, ` [${t.botDemoLabel}]`)}`)
           await sleep(600)
           continue
         }
@@ -557,7 +558,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
         if (currentPos && strategyPos) {
           paperStateRef.current[pairKey] = base
           setPaperState(prev => ({ ...prev, [pairKey]: base }))
-          addPaperLog(`${pairKey.replace('USDT','')} $${price.toFixed(4)} — ${currentPos} open | strategy: ${strategyPos}`, 'info')
+          addPaperLog(t.botLogPositionOpen(pairKey.replace('USDT',''), price.toFixed(4), sideLabel(currentPos), sideLabel(strategyPos)), 'info')
           await sleep(600)
           continue
         }
@@ -567,9 +568,9 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
           paperStateRef.current[pairKey] = base
           setPaperState(prev => ({ ...prev, [pairKey]: base }))
           if (!prevPs.seeded) {
-            addPaperLog(`${pairKey.replace('USDT','')} seeded — no open trade in strategy`, 'info')
+            addPaperLog(t.botLogWatching(pairKey.replace('USDT','')), 'info')
           } else {
-            addPaperLog(`${pairKey.replace('USDT','')} $${price.toFixed(4)} — flat | waiting for signal`, 'info')
+            addPaperLog(t.botLogPaperFlat(pairKey.replace('USDT',''), price.toFixed(4)), 'info')
           }
           await sleep(600)
           continue
@@ -580,36 +581,36 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
         const next = { ...base, position: strategyPos, entry: price, qty, realizedPnl: prevPs.realizedPnl || 0, trades: prevPs.trades || [] }
         paperStateRef.current[pairKey] = next
         setPaperState(prev => ({ ...prev, [pairKey]: next }))
-        addPaperLog(`${pairKey.replace('USDT','')} ${strategyPos === 'LONG' ? '↑' : '↓'} ${strategyPos} @ $${price.toFixed(4)} | $${amount} × ${pairLev}x`, strategyPos === 'LONG' ? 'long' : 'short')
-        sendNotification(`${strategyPos === 'LONG' ? '📈' : '📉'} ${pairKey.replace('USDT','')} ${strategyPos} opened @ $${price.toFixed(4)} | $${amount} × ${pairLev}x [Demo]`)
+        addPaperLog(t.botLogPaperOpened(pairKey.replace('USDT',''), strategyPos === 'LONG' ? '↑' : '↓', sideLabel(strategyPos), price.toFixed(4), amount, pairLev), strategyPos === 'LONG' ? 'long' : 'short')
+        sendNotification(`${strategyPos === 'LONG' ? '📈' : '📉'} ${t.botNotifOpened(pairKey.replace('USDT',''), sideLabel(strategyPos), price.toFixed(4), pairLev, ` [${t.botDemoLabel}]`)}`)
       } catch (e) {
         if (isRateLimit(e)) {
-          addPaperLog(`${pairKey.replace('USDT','')} rate limit — retries exhausted, skipping this cycle`, 'warn')
+          addPaperLog(t.botLogRateLimit(pairKey.replace('USDT','')), 'warn')
         } else {
-          addPaperLog(`${pairKey.replace('USDT','')} error: ${e.message}`, 'error')
+          addPaperLog(t.botLogGenericError(pairKey.replace('USDT',''), e.message), 'error')
         }
       }
       await sleep(600)
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [uniquePaperPairs, paperAmounts, paperStartingBalance, addPaperLog])
+  }, [uniquePaperPairs, paperAmounts, paperStartingBalance, addPaperLog, sendNotification, t])
 
   const handlePaperStart = useCallback(() => {
     if (uniquePaperPairs.length === 0) return
     setPaperRunning(true)
     setPaperLogs([])
-    addPaperLog('Demo started — seeding NOVA signal (closed bars only)...', 'success')
+    addPaperLog(t.botLogDemoStarted, 'success')
     const cycle = makePaperCycle()
     cycle()
     paperIntervalRef.current = setInterval(cycle, POLL_INTERVAL)
-  }, [makePaperCycle, addPaperLog, uniquePaperPairs])
+  }, [makePaperCycle, addPaperLog, uniquePaperPairs, t])
 
   const handlePaperStop = useCallback(() => {
     clearInterval(paperIntervalRef.current)
     paperIntervalRef.current = null
     setPaperRunning(false)
-    addPaperLog('Demo stopped', 'info')
-  }, [addPaperLog])
+    addPaperLog(t.botLogDemoStopped, 'info')
+  }, [addPaperLog, t])
 
   const handlePaperReset = useCallback(() => {
     handlePaperStop()
@@ -627,13 +628,13 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
       setExcState(prev => ({ ...prev, [ex]: { ...prev[ex], balance: bal, startBalance: bal.totalBalance } }))
       balanceRefs.current[ex] = bal
     } catch (e) {
-      addLog(ex, `API Error: ${e.message}`, 'error')
+      addLog(ex, t.botLogApiError(e.message), 'error')
       setApiSetupExchange(ex)
       setShowApiSetup(true)
       return
     }
     setExcState(prev => ({ ...prev, [ex]: { ...prev[ex], running: true } }))
-    addLog(ex, 'NOVA started — watching for signals, will trade on first signal...', 'success')
+    addLog(ex, t.botLogNovaStarted, 'success')
 
     const cycle = makeRunBotCycle(ex)
     cycle()
@@ -647,7 +648,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
       ...prev,
       [ex]: { ...prev[ex], running: false, realizedPnl: 0, startBalance: null }
     }))
-    addLog(ex, 'NOVA stopped', 'info')
+    addLog(ex, t.botLogNovaStopped, 'info')
   }
 
   const handleOpenClick = () => {
@@ -690,7 +691,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
           ? 'border-[#3b82f644] text-[#3b82f6] bg-[#3b82f611] hover:bg-[#3b82f622]'
           : 'border-[#222] text-[#555] hover:text-[#888] hover:border-[#333]'
       }`}
-      title="NOVA Bot"
+      title={t.botTitle}
     >
       <span className={`text-sm leading-none ${anyRunning || paperRunning ? 'animate-pulse' : ''}`}>⟢</span>
       <span>NOVA</span>
@@ -708,33 +709,33 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
           {showNovaInfo && (
             <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70" onClick={() => setShowNovaInfo(false)}>
               <div className="relative w-[90vw] max-w-lg bg-[#111] border border-[#3b82f633] rounded-2xl p-6 shadow-2xl mx-4 max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-                <button onClick={() => setShowNovaInfo(false)} className="absolute top-3 right-4 text-[#555] hover:text-white text-lg leading-none">×</button>
+                <button onClick={() => setShowNovaInfo(false)} title={t.close} aria-label={t.close} className="absolute top-3 right-4 text-[#555] hover:text-white text-lg leading-none">×</button>
                 <div className="flex items-center gap-2 mb-4">
                   <span className="flex items-center justify-center w-7 h-7 rounded-full bg-[#3b82f622] border border-[#3b82f666] text-[#3b82f6] text-[15px] font-black" style={{ fontStyle: 'italic' }}>i</span>
-                  <h2 className="text-white font-bold text-sm">⟢ NOVA Bot — How It Works</h2>
+                  <h2 className="text-white font-bold text-sm">⟢ {t.botInfoTitle}</h2>
                 </div>
                 <div className="space-y-4 text-[11px] leading-relaxed text-[#999]">
-                  <p>NOVA is an automated trading bot that detects high-confidence trend shifts across multiple timeframes. When conditions align, it enters a position and exits when the trend reverses — no manual intervention needed.</p>
+                  <p>{t.botInfoIntro}</p>
                   <div>
-                    <p className="text-[#3b82f6] font-bold mb-1">How It Works</p>
+                    <p className="text-[#3b82f6] font-bold mb-1">{t.botHowItWorks}</p>
                     <ul className="space-y-1.5 pl-2">
-                      <li><span className="text-white font-semibold">Entry:</span> Multiple timeframes must agree on direction before the bot takes a trade.</li>
-                      <li><span className="text-white font-semibold">Exit:</span> The bot closes the position automatically when the trend flips. No stop-loss or take-profit.</li>
+                      <li><span className="text-white font-semibold">{t.botEntryHeading}</span> {t.botEntryExplanation}</li>
+                      <li><span className="text-white font-semibold">{t.botExitHeading}</span> {t.botExitExplanation}</li>
                     </ul>
                   </div>
                   <div>
-                    <p className="text-[#3b82f6] font-bold mb-1">Setup Guide</p>
+                    <p className="text-[#3b82f6] font-bold mb-1">{t.botSetupGuide}</p>
                     <ul className="space-y-1.5 pl-2">
-                      <li><span className="text-white font-semibold">1.</span> Connect your exchange API keys (Bybit recommended).</li>
-                      <li><span className="text-white font-semibold">2.</span> Add pairs from the coin card test panel.</li>
-                      <li><span className="text-white font-semibold">3.</span> Set your leverage (default 1x).</li>
-                      <li><span className="text-white font-semibold">4.</span> Start the bot — it polls every 2 minutes.</li>
-                      <li><span className="text-white font-semibold">5.</span> Use Demo mode first to validate signals.</li>
+                      <li><span className="text-white font-semibold">1.</span> {t.botSetupStep1}</li>
+                      <li><span className="text-white font-semibold">2.</span> {t.botSetupStep2}</li>
+                      <li><span className="text-white font-semibold">3.</span> {t.botSetupStep3}</li>
+                      <li><span className="text-white font-semibold">4.</span> {t.botSetupStep4}</li>
+                      <li><span className="text-white font-semibold">5.</span> {t.botSetupStep5}</li>
                     </ul>
                   </div>
                   <div>
-                    <p className="text-[#ff4444] font-bold mb-1">Risk Warning</p>
-                    <p>Trading carries significant risk. This bot has no stop-loss — exits are purely signal-based. Use small position sizes and demo trade first. Past performance does not guarantee future results.</p>
+                    <p className="text-[#ff4444] font-bold mb-1">{t.botRiskWarning}</p>
+                    <p>{t.botRiskWarningDesc}</p>
                   </div>
                 </div>
               </div>
@@ -746,14 +747,14 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
             <div className="flex items-center gap-2">
               <span className={`text-[#3b82f6] text-base leading-none ${anyRunning || paperRunning ? 'animate-pulse' : ''}`}>⟢</span>
               <span className="text-white font-bold text-sm">⟢ NOVA</span>
-              {anyRunning && <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-[#3b82f622] text-[#3b82f6] font-bold">LIVE</span>}
-              {paperRunning && <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-[#f59e0b22] text-[#f59e0b] font-bold animate-pulse">DEMO</span>}
+              {anyRunning && <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-[#3b82f622] text-[#3b82f6] font-bold">{t.live}</span>}
+              {paperRunning && <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-[#f59e0b22] text-[#f59e0b] font-bold animate-pulse">{t.botDemoLabel}</span>}
             </div>
             <div className="flex items-center gap-1.5">
               <button
                 onClick={() => setShowNovaInfo(true)}
                 className="flex items-center justify-center w-5 h-5 rounded-full bg-[#3b82f622] border border-[#3b82f666] hover:bg-[#3b82f644] transition-colors"
-                title="How it works"
+                title={t.botHowItWorks}
               >
                 <span className="text-[#3b82f6] text-[11px] font-black leading-none" style={{ fontStyle: 'italic' }}>i</span>
               </button>
@@ -802,8 +803,8 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
               const ref = refMap[novaTabTip]
               if (!ref?.current) return null
               const tips = {
-                live:   'Trades with real money using your exchange API keys. Polls every 2 minutes for NOVA signals.',
-                demo:   'Simulates trades without real money. Uses Bybit market data to paper trade NOVA signals.',
+                live: t.botLiveTip,
+                demo: t.botDemoTip,
               }
               return (
                 <div
@@ -837,7 +838,9 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
                     />
                     {EXCHANGE_LABELS[ex]}
                     {EXCHANGE_RECOMMENDED[ex] && (
-                      <span className="text-[7px] font-bold text-[#05a70a] bg-[#05a70a15] border border-[#05a70a33] rounded px-1 py-0.5 leading-none normal-case tracking-normal ml-0.5">rec</span>
+                      <span className="text-[7px] font-bold text-[#05a70a] bg-[#05a70a15] border border-[#05a70a33] rounded px-1 py-0.5 leading-none normal-case tracking-normal ml-0.5">
+                        {t.botRecommended}
+                      </span>
                     )}
                   </button>
                 ))}
@@ -856,7 +859,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
                       onClick={() => setNotifEnabled(v => !v)}
                       className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-colors ${notifEnabled ? 'border-[#3b82f6] text-[#3b82f6] bg-[#3b82f611]' : 'border-[#333] text-[#555] hover:border-[#444] hover:text-[#888]'}`}
                     >
-                      {notifEnabled ? 'ON' : 'OFF'}
+                      {notifEnabled ? t.botOn : t.botOff}
                     </button>
                   </div>
                   {/* Telegram */}
@@ -976,7 +979,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
                     <button onClick={() => setShowApiSetup(false)}
                       className="px-3 py-2 bg-[#1a1a1a] hover:bg-[#222] text-[#888] rounded-lg transition-colors text-xs"
                     >
-                      Cancel
+                      {t.botCancelBtn}
                     </button>
                   </div>
                   <p className="text-[#333] text-[8px] mt-2 text-center">{t.botKeysLocalNote}</p>
@@ -1018,7 +1021,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
                     <div className="p-6 text-center">
                       <TrendingUp size={24} className="text-[#222] mx-auto mb-2" />
                       <p className="text-[#444] text-xs mb-1">{t.botNoPairsYet}</p>
-                      <p className="text-[#333] text-[10px]">Open a coin card, switch to the test tab and click "Add to NOVA"</p>
+                      <p className="text-[#333] text-[10px]">{t.botEmptyPairsHelp}</p>
                     </div>
                   ) : (
                     <div className="divide-y divide-[#111]">
@@ -1049,7 +1052,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
                                 )}
                                 {state.position && (
                                   <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded flex-shrink-0 ${state.position === 'LONG' ? 'bg-[#05a70a22] text-[#05a70a]' : 'bg-[#ff000022] text-[#ff0000]'}`}>
-                                    {state.position}
+                                    {sideLabel(state.position)}
                                   </span>
                                 )}
                               </button>
@@ -1069,7 +1072,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
                               <div className="mt-1.5 pl-2 text-[9px] text-[#555] space-y-0.5">
                                 <p>{t.botEntryLabel}: {state.entry ? `$${state.entry.toFixed(2)}` : '—'}</p>
                                 <p>{t.botPriceLabel}: {state.price ? `$${state.price.toFixed(2)}` : '—'}</p>
-                                <p>Trend: <span style={{ color: trendColor }}>{state.color === true ? 'GREEN' : state.color === false ? 'RED' : '—'}</span></p>
+                                <p>{t.botTrendLabel}: <span style={{ color: trendColor }}>{state.color === true ? t.botGreenTrend : state.color === false ? t.botRedTrend : '—'}</span></p>
                                 <div className="mt-1 pt-1 border-t border-[#1a1a1a] flex items-center gap-2.5">
                                   <span className="text-[#444]">{t.botLeverageLabel2}: <span className="text-[#888]">{pair.leverage ?? LEVERAGE}x</span></span>
                                   {pair.amount && <span className="text-[#444]">{t.botAmountLabel}: <span className="text-[#888]">${pair.amount}</span></span>}
@@ -1094,7 +1097,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
                       onClick={() => setExcState(prev => ({ ...prev, [activeTab]: { ...prev[activeTab], logs: [] } }))}
                       className="text-[#333] hover:text-[#888] text-[8px] transition-colors"
                     >
-                      Clear
+                      {t.botClearBtn}
                     </button>
                   </div>
                   <div className="px-3 pb-2 space-y-0.5">
@@ -1174,7 +1177,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
                       onClick={() => handleStop(activeTab)}
                       className="w-full flex items-center justify-center gap-2 bg-[#1a1a1a] hover:bg-[#ff000022] border border-[#333] hover:border-[#ff0000] text-[#888] hover:text-[#ff0000] font-bold py-2 rounded-xl transition-all text-xs"
                     >
-                      <Square size={12} /> {'Stop NOVA'}
+                      <Square size={12} /> {t.botStopNova}
                     </button>
                   ) : (
                     <button
@@ -1182,7 +1185,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
                       disabled={novaBotPairs.length === 0}
                       className="w-full flex items-center justify-center gap-2 bg-[#3b82f6] hover:bg-[#059669] disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold py-2 rounded-xl transition-all text-xs"
                     >
-                      <Play size={12} /> {'Start NOVA'}
+                      <Play size={12} /> {t.botStartNova}
                     </button>
                   )}
                 </div>
@@ -1204,14 +1207,14 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
                 return (
                   <div className="px-4 py-2.5 border-b border-[#1a1a1a] space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-[#444] text-[10px] uppercase tracking-wider">Realized PnL</span>
+                      <span className="text-[#444] text-[10px] uppercase tracking-wider">{t.botRealizedPnlLabel}</span>
                       <span className="text-xs font-bold" style={{ color: totalRealized > 0 ? 'var(--amber)' : totalRealized < 0 ? '#ff0000' : '#555' }}>
                         {totalRealized === 0 ? '—' : `${totalRealized >= 0 ? '+' : ''}$${totalRealized.toFixed(2)}`}
                       </span>
                     </div>
                     {hasOpen && (
                       <div className="flex items-center justify-between">
-                        <span className="text-[#444] text-[10px] uppercase tracking-wider">Unrealized PnL</span>
+                        <span className="text-[#444] text-[10px] uppercase tracking-wider">{t.botUnrealizedPnlLabel}</span>
                         <span className="text-xs font-bold" style={{ color: totalUnrealized >= 0 ? 'var(--amber)' : '#ff0000' }}>
                           {totalUnrealized >= 0 ? '+' : ''}${totalUnrealized.toFixed(2)}
                         </span>
@@ -1220,7 +1223,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
                     {/* Next poll countdown */}
                     {paperRunning && (
                       <div className="flex items-center justify-between">
-                        <span className="text-[#333] text-[9px]">{'Polls every 2 min'}</span>
+                        <span className="text-[#333] text-[9px]">{t.botPollsEvery}</span>
                         <span className="w-1.5 h-1.5 rounded-full bg-[#f59e0b] animate-pulse" />
                       </div>
                     )}
@@ -1250,8 +1253,8 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
                 {uniquePaperPairs.length === 0 ? (
                   <div className="p-6 text-center">
                     <FlaskConical size={24} className="text-[#222] mx-auto mb-2" />
-                    <p className="text-[#444] text-xs mb-1">{'No pairs added'}</p>
-                    <p className="text-[#333] text-[10px]">{'Add pairs via coin cards to start demo trading'}</p>
+                    <p className="text-[#444] text-xs mb-1">{t.botNoDemoPairs}</p>
+                    <p className="text-[#333] text-[10px]">{t.botNoDemoPairsDesc}</p>
                   </div>
                 ) : (
                   <div className="divide-y divide-[#111]">
@@ -1278,7 +1281,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
                             <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: trendColor }} />
                             {ps.position && (
                               <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${ps.position === 'LONG' ? 'bg-[#05a70a22] text-[#05a70a]' : 'bg-[#ff000022] text-[#ff0000]'}`}>
-                                {ps.position}
+                                {sideLabel(ps.position)}
                               </span>
                             )}
                             <span className="text-[#f59e0b44] text-[8px] font-bold px-1 py-0.5 rounded border border-[#f59e0b22]">{t.botDemoLabel}</span>
@@ -1300,7 +1303,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
                               className="w-20 bg-[#0d0d0d] border border-[#1a1a1a] rounded px-2 py-0.5 text-white text-[10px] outline-none focus:border-[#f59e0b] transition-colors disabled:opacity-40"
                             />
                             <span className="text-[#333] text-[9px]">{lev}x</span>
-                            {ps.entry && <span className="text-[#333] text-[9px] ml-auto">entry ${ps.entry.toFixed(4)}</span>}
+                            {ps.entry && <span className="text-[#333] text-[9px] ml-auto">{t.botDemoEntry} ${ps.entry.toFixed(4)}</span>}
                           </div>
                           {/* Trade history for this pair */}
                           {(ps.trades || []).length > 0 && (
@@ -1308,7 +1311,7 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
                               {(ps.trades || []).slice(-3).reverse().map((tr, i) => (
                                 <div key={i} className="flex items-center gap-1.5 text-[8px]">
                                   <span className="text-[#333]">{tr.ts}</span>
-                                  <span style={{ color: tr.side === 'LONG' ? 'var(--green)' : 'var(--amber)' }}>{tr.side}</span>
+                                  <span style={{ color: tr.side === 'LONG' ? 'var(--green)' : 'var(--amber)' }}>{sideLabel(tr.side)}</span>
                                   <span className="text-[#2a2a2a]">${tr.entry.toFixed(4)}→${tr.exit.toFixed(4)}</span>
                                   <span className="ml-auto font-bold" style={{ color: tr.pnl >= 0 ? '#22d3ee' : '#ff4444' }}>
                                     {tr.pnl >= 0 ? '+' : ''}${tr.pnl.toFixed(2)}
@@ -1356,19 +1359,19 @@ export default function HitRunBot({ hitrunBotPairsByExchange, onRemovePair, open
                   <button onClick={handlePaperStop}
                     className="flex-1 flex items-center justify-center gap-2 bg-[#1a1a1a] hover:bg-[#ff000022] border border-[#333] hover:border-[#ff0000] text-[#888] hover:text-[#ff0000] font-bold py-2 rounded-xl transition-all text-xs"
                   >
-                    <Square size={12} /> {'Stop Demo'}
+                    <Square size={12} /> {t.botStopDemo}
                   </button>
                 ) : (
                   <button onClick={handlePaperStart} disabled={uniquePaperPairs.length === 0}
                     className="flex-1 flex items-center justify-center gap-2 bg-[#f59e0b] hover:bg-[#d97706] disabled:opacity-40 disabled:cursor-not-allowed text-[#111] font-bold py-2 rounded-xl transition-all text-xs"
                   >
-                    <FlaskConical size={12} /> {'Start Demo'}
+                    <FlaskConical size={12} /> {t.botStartDemo}
                   </button>
                 )}
                 <button onClick={handlePaperReset}
                   className="px-3 py-2 bg-[#1a1a1a] hover:bg-[#222] text-[#555] hover:text-[#888] rounded-xl transition-colors text-xs border border-[#1a1a1a]"
                 >
-                  Reset
+                  {t.botResetBtn}
                 </button>
               </div>
             </>

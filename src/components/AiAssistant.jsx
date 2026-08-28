@@ -7,16 +7,20 @@ import { T as Translations } from '../i18n'
 const TF_BASE = '5'
 const TF_HTF  = '60'
 
-// Extract a symbol from user message (e.g. "should I long BTC" → "BTCUSDT")
+// Extract the first likely ticker from an English or Slovenian question.
 function extractSymbol(msg) {
-  const m = msg.toUpperCase().match(/\b([A-Z]{2,10})\b/)
-  if (!m) return null
-  const raw = m[1]
-  if (raw.endsWith('USDT')) return raw
-  // Skip common English words
-  const skip = new Set(['THE','AND','FOR','NOT','BUT','NOW','CAN','HAS','HAD','HOW','WHY','ARE','WAS','GET','GOT','LET','MAY','SAY','HER','HIS','ITS','OUR','OUT','USE','WAY','ALL','ANY','FEW','HIM','HIT','OLD','SEE','SET','TOP','TRY','BIG','DID','FAR','HOT','LOW','RUN','SIT','TEN','YES','YET','AGO','BAD','BIT','BOX','CUT','DAY','END','EYE','LOT','MAN','MEN','PAY','PUT','RED','SHE'])
-  if (skip.has(raw)) return null
-  return raw + 'USDT'
+  const words = msg.toUpperCase().match(/\p{L}{2,14}/gu) || []
+  const skip = new Set([
+    'THE','AND','FOR','NOT','BUT','NOW','CAN','HAS','HAD','HOW','WHY','ARE','WAS','GET','GOT','LET','MAY','SAY','HER','HIS','ITS','OUR','OUT','USE','WAY','ALL','ANY','FEW','HIM','HIT','OLD','SEE','SET','TOP','TRY','BIG','DID','FAR','HOT','LOW','RUN','SIT','TEN','YES','YET','AGO','BAD','BIT','BOX','CUT','DAY','END','EYE','LOT','MAN','MEN','PAY','PUT','RED','SHE','SHOULD','WOULD','COULD','LONG','SHORT',
+    'ALI','NAJ','KAJ','KAKO','KDAJ','KJE','ZAKAJ','KATERI','KATERA','KATERO','SEM','IMA','IMAM','JE','SO','ZA','PRI','BREZ','ZDAJ','LAHKO','PROSIM','MENIS','MISLIS','DOBER','DOBRA','NAJBOLJSI','NAJBOLJSA','KUPIM','PRODAM','DOLGA','KRATKA','POZICIJA',
+  ])
+  for (const word of words) {
+    const raw = word.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    if (skip.has(raw)) continue
+    if (raw.endsWith('USDT')) return raw
+    if (/^[A-Z0-9]{2,10}$/.test(raw)) return raw + 'USDT'
+  }
+  return null
 }
 
 async function fetchPairData(symbol) {
@@ -191,8 +195,8 @@ export default function AiAssistant({ coinData, t: tProp }) {
 
     // Prepend system instruction
     const chatMessages = [
-      { role: 'user', content: SYSTEM_PROMPT },
-      { role: 'assistant', content: 'Understood. I am PulseTrend AI, ready to analyze live data and give trading advice. Send me a question about any crypto pair.' },
+      { role: 'user', content: `${SYSTEM_PROMPT}\n\n${t.aiLanguageInstruction}` },
+      { role: 'assistant', content: t.aiReady },
       ...history,
     ]
 
@@ -223,7 +227,7 @@ export default function AiAssistant({ coinData, t: tProp }) {
         setLoading(false)
       }
     } catch (e) {
-      fullText = t.aiError(e.message || 'Unknown error')
+      fullText = t.aiError(e.message || t.unknownError)
       setMessages(prev => [...prev, { role: 'assistant', content: fullText }])
       setStreamText('')
       setLoading(false)
