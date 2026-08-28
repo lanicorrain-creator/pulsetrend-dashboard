@@ -3,12 +3,14 @@ import { RefreshCw, WifiOff, Key, Plus, X, Volume2, VolumeX, Sun, Moon, Bell, Me
 import ApiKeyModal from './components/ApiKeyModal'
 import CoinCard from './components/CoinCard'
 import FreshTrendMenu from './components/FreshTrendMenu'
+import ScoreScanMenu from './components/ScoreScanMenu'
 import SentimentBar from './components/SentimentBar'
 import SearchPanel from './components/SearchPanel'
 import HitRunBot from './components/HitRunBot'
 import { ChevronDown } from 'lucide-react'
 import { getTopCoins, getTopCoinsByVolume, getBiggestGainers, getBiggestLosers, getKlines, searchFutures, getTicker } from './services/bybit'
 import { scanFreshTrends } from './services/freshTrend'
+import { scanOverallScores } from './services/scoreScan'
 import { calcSignals, calcVwap, calcEma200, calcRocketRegime, calcTrendDuration, calcPriceActionDuration } from './services/signals'
 import { T } from './i18n'
 
@@ -48,9 +50,9 @@ function Dashboard() {
   const [lastUpdate, setLastUpdate] = useState(null)
   const [error,      setError]      = useState(null)
   const [connected,  setConnected]  = useState(false)
-  const [sortMode,   setSortMode]   = useState('marketcap') // marketcap | volume | gainers | losers | freshtrend | watchlist
+  const [sortMode,   setSortMode]   = useState('marketcap') // marketcap | volume | gainers | losers | freshtrend | scorescan | watchlist
   const [dropOpen,   setDropOpen]   = useState(false)
-  const [freshScanProgress, setFreshScanProgress] = useState(null)
+  const [scanProgress, setScanProgress] = useState(null)
   const [showEasterEgg, setShowEasterEgg] = useState(false)
   const [btcRocketState, setBtcRocketState] = useState(0)
   const [watchlist, setWatchlist] = useState(() => {
@@ -286,9 +288,9 @@ function Dashboard() {
     try {
       if (sortMode === 'freshtrend') {
         setCoinData([])
-        setFreshScanProgress({ phase: 'starting', scanned: 0, total: 0, matches: 0, failures: 0 })
+        setScanProgress({ phase: 'starting', scanned: 0, total: 0, matches: 0, failures: 0 })
         const freshCards = await scanFreshTrends((progress) => {
-          if (marketFetchIdRef.current === fetchId) setFreshScanProgress(progress)
+          if (marketFetchIdRef.current === fetchId) setScanProgress(progress)
         })
         if (marketFetchIdRef.current !== fetchId) return
 
@@ -299,7 +301,24 @@ function Dashboard() {
         return
       }
 
-      setFreshScanProgress(null)
+      if (sortMode === 'scorescan') {
+        setCoinData([])
+        setScanProgress({ phase: 'starting', scanned: 0, total: 0, matches: 0, bullish: 0, bearish: 0, failures: 0 })
+        const scoreRows = await scanOverallScores(
+          (progress) => {
+            if (marketFetchIdRef.current === fetchId) setScanProgress(progress)
+          },
+          () => marketFetchIdRef.current !== fetchId,
+        )
+        if (marketFetchIdRef.current !== fetchId) return
+
+        setCoinData(scoreRows)
+        setConnected(true)
+        setLastUpdate(new Date())
+        return
+      }
+
+      setScanProgress(null)
       const fetchMap = { marketcap: getTopCoins, volume: getTopCoinsByVolume, gainers: getBiggestGainers, losers: getBiggestLosers }
       const tickers = await (fetchMap[sortMode] || getTopCoins)(10)
       if (marketFetchIdRef.current !== fetchId) return
@@ -402,7 +421,7 @@ function Dashboard() {
 
   useEffect(() => {
     fetchAll()
-    const refreshInterval = sortMode === 'freshtrend' ? 5 * 60_000 : 60_000
+    const refreshInterval = sortMode === 'freshtrend' || sortMode === 'scorescan' ? 5 * 60_000 : 60_000
     intervalRef.current = setInterval(fetchAll, refreshInterval)
     return () => clearInterval(intervalRef.current)
   }, [fetchAll, sortMode])
@@ -758,7 +777,7 @@ function Dashboard() {
                   onClick={() => setDropOpen(o => !o)}
                   className="flex items-center gap-2 text-white font-bold text-base bg-[#141414] border border-[#222] hover:border-[#444] rounded-xl px-3 py-2 transition-colors"
                 >
-                  {{ marketcap: t.topByMarketCap, volume: t.topByVolume, gainers: t.biggestGainers, losers: t.biggestLosers, freshtrend: t.freshTrend, watchlist: t.myWatchlist }[sortMode]}
+                  {{ marketcap: t.topByMarketCap, volume: t.topByVolume, gainers: t.biggestGainers, losers: t.biggestLosers, freshtrend: t.freshTrend, scorescan: t.scoreScan, watchlist: t.myWatchlist }[sortMode]}
                   <ChevronDown size={14} className={`text-[#888] transition-transform ${dropOpen ? 'rotate-180' : ''}`} />
                 </button>
                 {dropOpen && (
@@ -769,6 +788,7 @@ function Dashboard() {
                       { key: 'gainers',     label: t.biggestGainers },
                       { key: 'losers',      label: t.biggestLosers },
                       { key: 'freshtrend',  label: t.freshTrend },
+                      { key: 'scorescan',   label: t.scoreScan },
                       { key: 'watchlist',   label: t.myWatchlist },
                     ].map(opt => (
                       <button
@@ -798,38 +818,46 @@ function Dashboard() {
             {(loading || (sortMode === 'watchlist' && watchlistLoading)) && <div className="w-4 h-4 border-2 border-[#05a70a] border-t-transparent rounded-full spin" />}
           </div>
 
-          {sortMode === 'freshtrend' && freshScanProgress && (
+          {(sortMode === 'freshtrend' || sortMode === 'scorescan') && scanProgress && (
             <div className="mb-4 rounded-xl border border-[#222] bg-[#111] px-4 py-3">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <p className="text-xs font-bold text-white">{t.freshTrend}</p>
-                  <p className="mt-0.5 text-[10px] text-[#666]">{t.freshTrendDescription}</p>
+                  <p className="text-xs font-bold text-white">{sortMode === 'scorescan' ? t.scoreScan : t.freshTrend}</p>
+                  <p className="mt-0.5 text-[10px] text-[#666]">{sortMode === 'scorescan' ? t.scoreScanDescription : t.freshTrendDescription}</p>
                 </div>
                 <p className="shrink-0 text-[10px] font-semibold text-[#05a70a]">
-                  {freshScanProgress.phase === 'starting'
-                    ? t.freshTrendStarting
-                    : freshScanProgress.phase === 'scanning'
-                      ? t.freshTrendScanning(freshScanProgress.scanned, freshScanProgress.total, freshScanProgress.matches)
-                      : freshScanProgress.phase === 'loading'
-                        ? t.freshTrendLoading(freshScanProgress.loaded, freshScanProgress.matches)
-                        : t.freshTrendComplete(freshScanProgress.total, freshScanProgress.matches)}
+                  {sortMode === 'scorescan'
+                    ? scanProgress.phase === 'starting'
+                      ? t.scoreScanStarting
+                      : scanProgress.phase === 'scanning'
+                        ? t.scoreScanScanning(scanProgress.scanned, scanProgress.total, scanProgress.bullish, scanProgress.bearish)
+                        : t.scoreScanComplete(scanProgress.total, scanProgress.bullish, scanProgress.bearish)
+                    : scanProgress.phase === 'starting'
+                      ? t.freshTrendStarting
+                      : scanProgress.phase === 'scanning'
+                        ? t.freshTrendScanning(scanProgress.scanned, scanProgress.total, scanProgress.matches)
+                        : scanProgress.phase === 'loading'
+                          ? t.freshTrendLoading(scanProgress.loaded, scanProgress.matches)
+                          : t.freshTrendComplete(scanProgress.total, scanProgress.matches)}
                 </p>
               </div>
-              {freshScanProgress.phase !== 'complete' && (
+              {scanProgress.phase !== 'complete' && (
                 <div className="mt-3 h-1 overflow-hidden rounded-full bg-[#1d1d1d]">
                   <div
                     className="h-full rounded-full bg-[#05a70a] transition-[width] duration-300"
                     style={{
-                      width: `${freshScanProgress.phase === 'loading'
-                        ? (freshScanProgress.matches ? (freshScanProgress.loaded / freshScanProgress.matches) * 100 : 100)
-                        : (freshScanProgress.total ? (freshScanProgress.scanned / freshScanProgress.total) * 100 : 0)}%`,
+                      width: `${scanProgress.phase === 'loading'
+                        ? (scanProgress.matches ? (scanProgress.loaded / scanProgress.matches) * 100 : 100)
+                        : (scanProgress.total ? (scanProgress.scanned / scanProgress.total) * 100 : 0)}%`,
                     }}
                   />
                 </div>
               )}
-              {(freshScanProgress.failures > 0 || freshScanProgress.cardFailures > 0) && (
+              {(scanProgress.failures > 0 || scanProgress.cardFailures > 0) && (
                 <p className="mt-2 text-[9px] text-[#a66]">
-                  {t.freshTrendFailures((freshScanProgress.failures || 0) + (freshScanProgress.cardFailures || 0))}
+                  {sortMode === 'scorescan'
+                    ? t.scoreScanFailures(scanProgress.failures || 0)
+                    : t.freshTrendFailures((scanProgress.failures || 0) + (scanProgress.cardFailures || 0))}
                 </p>
               )}
             </div>
@@ -940,7 +968,7 @@ function Dashboard() {
               </>
             ) : (
               <>
-                {coinData.length === 0 && loading && (
+                {coinData.length === 0 && loading && sortMode !== 'freshtrend' && sortMode !== 'scorescan' && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                     {Array.from({ length: 10 }).map((_, i) => <SkeletonCard key={i} />)}
                   </div>
@@ -954,7 +982,11 @@ function Dashboard() {
                   />
                 )}
 
-                {coinData.length > 0 && sortMode !== 'freshtrend' && (
+                {coinData.length > 0 && sortMode === 'scorescan' && (
+                  <ScoreScanMenu coinData={coinData} t={t} />
+                )}
+
+                {coinData.length > 0 && sortMode !== 'freshtrend' && sortMode !== 'scorescan' && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                     {coinData.map((d, i) => (
                       <CoinCard key={d.ticker?.symbol || i} data={d} rank={i + 1} onAddToHitrunBot={addHitrunBotPair} hitrunBotPairs={allHitrunBotPairs} t={t} />
@@ -962,9 +994,15 @@ function Dashboard() {
                   </div>
                 )}
 
-                {sortMode === 'freshtrend' && !loading && !error && coinData.length === 0 && freshScanProgress?.phase === 'complete' && (
+                {sortMode === 'freshtrend' && !loading && !error && coinData.length === 0 && scanProgress?.phase === 'complete' && (
                   <div className="rounded-2xl border border-dashed border-[#222] py-10 text-center text-sm text-[#555]">
                     {t.freshTrendEmpty}
+                  </div>
+                )}
+
+                {sortMode === 'scorescan' && !loading && !error && coinData.length === 0 && scanProgress?.phase === 'complete' && (
+                  <div className="rounded-2xl border border-dashed border-[#222] py-10 text-center text-sm text-[#555]">
+                    {t.scoreScanEmpty}
                   </div>
                 )}
               </>

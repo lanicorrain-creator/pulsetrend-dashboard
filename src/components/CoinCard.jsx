@@ -3,6 +3,7 @@ import { TrendingUp, TrendingDown, X, Info } from 'lucide-react'
 import { calcKiteGooseTrades } from '../services/signals'
 import { T as Translations } from '../i18n'
 import TradingViewChart from './TradingViewChart'
+import { calculateOverallScore } from '../services/overallScore'
 
 
 const PAGE_LOADED_AT = Date.now()
@@ -114,21 +115,9 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
   const paColor = paBullish ? 'var(--green)' : paBearish ? 'var(--red)' : 'var(--amber)'
   const paBg    = paBullish ? 'color-mix(in srgb, var(--green) 9%, transparent)' : paBearish ? 'color-mix(in srgb, var(--red) 9%, transparent)' : 'color-mix(in srgb, var(--amber) 9%, transparent)'
 
-  // Overall score (0–10) based ONLY on the 4 visible card indicators
-  // Each indicator contributes equally: +2.5 bullish, -2.5 bearish, 0 neutral
-  let scorePts = 0
-  if (sig) {
-    // Current Trend
-    if (cGreen === true) scorePts += 2.5; else if (cGreen === false) scorePts -= 2.5
-    // Sentiment
-    if (htfGreen === true) scorePts += 2.5; else if (htfGreen === false) scorePts -= 2.5
-    // Current Status (overbought/oversold)
-    if (overbought) scorePts -= 2.5; else scorePts += 2.5
-    // Price Action
-    if (paBullish) scorePts += 2.5; else if (paBearish) scorePts -= 2.5
-  }
-  const scoreRaw   = Math.max(0, Math.min(10, ((scorePts + 10) / 20) * 10))
-  const scoreFinal = Math.round(scoreRaw * 10) / 10
+  // Overall score (0–10) based ONLY on the 4 visible card indicators.
+  // Shared with the all-pairs score scanner so both views always agree.
+  const { score: scoreFinal } = calculateOverallScore(sig)
   const scoreColor = scoreFinal >= 7 ? 'var(--green)' : scoreFinal <= 3 ? 'var(--red)' : 'var(--amber)'
   const scoreLabel = scoreFinal >= 7 ? t.scoreLabels.bullish : scoreFinal <= 3 ? t.scoreLabels.bearish : t.scoreLabels.neutral
 
