@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Activity,
@@ -15,6 +15,7 @@ import {
 import { getFearAndGreed } from '../services/fearGreed'
 import { getPulseNewsWatchlist, isPulseNewsCandidate } from '../services/pulseNews'
 import { scanMarketSnapshot } from '../services/scoreScan'
+import { getRandomTradingQuote } from '../services/tradingQuotes'
 
 function pairName(row) {
   return row?.ticker?.symbol?.replace('USDT', '') || '—'
@@ -187,7 +188,19 @@ export default function MarketPulse({ t, lang = 'en' }) {
   const [briefing, setBriefing] = useState('')
   const [usedFallback, setUsedFallback] = useState(false)
   const [error, setError] = useState('')
+  const [loadingQuote, setLoadingQuote] = useState(() => getRandomTradingQuote(lang))
   const requestIdRef = useRef(0)
+
+  useEffect(() => {
+    if (!loading || snapshot) return undefined
+
+    setLoadingQuote(previous => getRandomTradingQuote(lang, previous))
+    const quoteInterval = window.setInterval(() => {
+      setLoadingQuote(previous => getRandomTradingQuote(lang, previous))
+    }, 7000)
+
+    return () => window.clearInterval(quoteInterval)
+  }, [lang, loading, snapshot])
 
   const generateBriefing = useCallback(async (marketSnapshot, requestId) => {
     setProgress(previous => ({ ...previous, phase: 'writing' }))
@@ -334,6 +347,11 @@ export default function MarketPulse({ t, lang = 'en' }) {
                       : t.marketPulseScanning}
                   </p>
                   <p className="mt-1 max-w-md text-[11px] leading-relaxed text-[#555]">{t.marketPulseScanningHint}</p>
+                  {progress?.phase !== 'writing' && loadingQuote && (
+                    <blockquote className="mt-5 max-w-lg border-l-2 border-[#f59e0b55] pl-4 text-left text-xs italic leading-relaxed text-[#8a8a8a]">
+                      “{loadingQuote}”
+                    </blockquote>
+                  )}
                   {progress?.total > 0 && progress.phase !== 'writing' && (
                     <div className="mt-5 h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-[#1c1c1c]">
                       <div
