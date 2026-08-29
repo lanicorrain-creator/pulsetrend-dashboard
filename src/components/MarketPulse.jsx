@@ -34,7 +34,7 @@ function formatAge(ms) {
 }
 
 function containsScoreLanguage(text) {
-  return /\b(?:scores?|scoring|indicators?)\b|\b\d{1,3}\s*\/\s*100\b|ocen\w*|točk\w*|kazalnik\w*/i.test(text)
+  return /\b(?:scores?|scoring)\b|\b\d{1,3}\s*\/\s*100\b|\b(?:ocen\w*|točk\w*)\b/i.test(text)
 }
 
 function mentionsExcludedPair(text, snapshot) {
@@ -66,15 +66,61 @@ function getWorthWatchingLine(snapshot, t) {
     : t.marketPulseWorthWatchingNone
 }
 
+function normalizeGeneratedBriefing(text) {
+  return text
+    .replace(/^```(?:text|markdown)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .replace(/^#{1,6}\s*/gm, '')
+    .replace(/\*\*/g, '')
+    .trim()
+}
+
 function stripGeneratedWatchList(text) {
   return text
     .replace(/\n\s*(?:[-*]\s*)?(?:worth watching|vredno spremljati)\s*:.*$/is, '')
     .trim()
 }
 
-function hasPulseNewsStructure(text) {
+function getBriefingSections(text) {
   const sections = text.split(/\n\s*\n/).map(section => section.trim()).filter(Boolean)
-  return sections.length === 3 && sections[0].length <= 160
+  const watchIndex = sections.findIndex(section => /^(?:worth watching|vredno spremljati)\s*:/i.test(section))
+
+  return {
+    headline: sections[0] || '',
+    paragraphs: sections.slice(1, watchIndex === -1 ? sections.length : watchIndex),
+    watchlist: watchIndex === -1 ? '' : sections[watchIndex],
+  }
+}
+
+function hasPulseNewsStructure(text) {
+  const { headline, paragraphs } = getBriefingSections(text)
+  return Boolean(headline) && headline.length <= 160 && paragraphs.length === 2
+}
+
+function BriefingArticle({ text }) {
+  const { headline, paragraphs, watchlist } = getBriefingSections(text)
+  const watchlistMatch = watchlist.match(/^([^:]+:)(.*)$/s)
+
+  return (
+    <div className="space-y-3.5">
+      <h3 className="text-[15px] font-black leading-snug text-white">{headline}</h3>
+      {paragraphs.map((paragraph, index) => (
+        <p key={`${index}-${paragraph.slice(0, 24)}`} className="text-[13px] leading-6 text-[#ccc]">
+          {paragraph}
+        </p>
+      ))}
+      {watchlist && (
+        <p className="rounded-xl border border-[#f59e0b22] bg-[#f59e0b0a] px-3.5 py-3 text-[12px] leading-5 text-[#aaa]">
+          {watchlistMatch ? (
+            <>
+              <strong className="font-black text-[#d99a2b]">{watchlistMatch[1]}</strong>
+              {watchlistMatch[2]}
+            </>
+          ) : watchlist}
+        </p>
+      )}
+    </div>
+  )
 }
 
 function getLocalBriefing(snapshot, t) {
@@ -82,8 +128,8 @@ function getLocalBriefing(snapshot, t) {
   const eligibleBulls = snapshot.bullishRows.filter(isPulseNewsCandidate)
   const eligibleBears = snapshot.bearishRows.filter(isPulseNewsCandidate)
   const eligibleFresh = snapshot.freshRows.filter(isPulseNewsCandidate)
-  const leadingBulls = eligibleBulls.slice(0, 3).map(pairName).join(', ') || t.marketPulseNoneWithinLimit
-  const leadingBears = eligibleBears.slice(0, 3).map(pairName).join(', ') || t.marketPulseNoneWithinLimit
+  const leadingBulls = eligibleBulls.slice(0, 3).map(pairName).join(', ')
+  const leadingBears = eligibleBears.slice(0, 3).map(pairName).join(', ')
   const eligibleBtc = snapshot.btc && isPulseNewsCandidate(snapshot.btc) ? snapshot.btc : null
   const btcDirection = eligibleBtc?.scoreClassification || 'neutral'
   const sortedMovers = [...eligibleRows].sort((a, b) => b.ticker.change24h - a.ticker.change24h)
@@ -147,12 +193,13 @@ function getPulseNewsLanguageInstructions(lang) {
 - Uporabljaj kratke, slovnično pravilne povedi in dosledno pravilne oblike izrazov bikovski, medvedji in mešani glede na spol ter število samostalnika.
 - Simbolov trgovalnih parov in imena PulseNews ne prevajaj.
 - Stanje Fear & Greed prevedi naravno: Extreme Fear = skrajni strah, Fear = strah, Neutral = nevtralno, Greed = pohlep, Extreme Greed = skrajni pohlep.
-- Ne dodajaj splošnega opozorila ali povedi, da poročilo ni napoved.`
+- Tako kot v angleški različici zaključi drugi odstavek z eno kratko povedjo, da gre za trenutni posnetek in da se lahko razmere hitro spremenijo. Ne dodajaj splošnega pravnega opozorila.`
   }
 
   return `OUTPUT LANGUAGE AND STYLE:
 - Write entirely in polished, natural English.
-- Use one short headline followed by exactly two short paragraphs.`
+- Use one short headline followed by exactly two short paragraphs.
+- End the second paragraph with one brief sentence explaining that this is a current snapshot and conditions can change quickly. Do not add a generic legal disclaimer.`
 }
 
 function buildPrompt(snapshot, lang) {
@@ -168,10 +215,6 @@ function buildPrompt(snapshot, lang) {
   }))
 
   const sortedEligible = [...eligibleRows].sort((a, b) => b.ticker.change24h - a.ticker.change24h)
-
-  const cautionInstruction = lang === 'sl'
-    ? 'Do not add a generic caution or disclaimer sentence to the Slovenian report.'
-    : 'Give one simple caution about changing market conditions.'
 
   const facts = {
     measuredAt: new Date(snapshot.generatedAt).toISOString(),
@@ -197,14 +240,17 @@ function buildPrompt(snapshot, lang) {
 
   return `You are the PulseTrend PulseNews desk. Write a concise, engaging current-market wire briefing using ONLY the measured facts below.
 
-This is technical market-flow commentary, not an external news feed. Write for a complete beginner using short sentences and ordinary language. Never mention scores, scoring systems, indicator names, formulas, or unexplained trading jargon. Explain the market as broadly bullish, bearish, or mixed; say whether more pairs are rising or falling; include the Fear & Greed status when available; and identify fresh moves and notable pairs. ${cautionInstruction}
+This is technical market-flow commentary, not an external news feed. Write for a complete beginner using short sentences and ordinary language. Never mention scores, scoring systems, indicator names, formulas, or unexplained trading jargon. Explain the market as broadly bullish, bearish, or mixed; say whether more pairs are rising or falling; include the Fear & Greed status when available; and identify fresh moves and notable pairs.
 
 Do not invent events, catalysts, reasons for price movement, quotes, forecasts, probabilities, or data. Do not say that a move was caused by something. Clearly describe mixed or conflicting evidence. Mention that conditions can change. Do not tell the reader to buy, sell, long, or short. Never name, feature, or suggest watching a pair that moved more than 5% up or down during the last 24 hours; all named-pair lists below are already filtered to that limit.
 
-Format:
-- Start with one clear news-style headline.
-- Follow with two short, beginner-friendly paragraphs.
+Format and content order (identical in every language):
+- Line 1: one clear news-style headline.
+- Paragraph 1: summarize the overall market condition, directional pair counts, and Fear & Greed status.
+- Paragraph 2: summarize rising versus falling participation, fresh moves, and notable pairs, then end with the brief changing-conditions caution.
+- Separate the headline and each paragraph with one blank line, producing exactly three sections.
 - Do not add a "Worth watching" section; the app adds a verified list after your commentary.
+- Use plain text only: no Markdown headings, bold text, labels, or bullet points.
 - Keep the complete response between 75 and 110 words.
 
 ${getPulseNewsLanguageInstructions(lang)}
@@ -247,7 +293,7 @@ export default function MarketPulse({ t, lang = 'en' }) {
         model: 'fast',
       })
       if (requestIdRef.current !== requestId) return
-      const text = stripGeneratedWatchList(response?.text?.trim() || '')
+      const text = stripGeneratedWatchList(normalizeGeneratedBriefing(response?.text || ''))
       const acceptedText = text
         && hasPulseNewsStructure(text)
         && !containsScoreLanguage(text)
@@ -452,7 +498,7 @@ export default function MarketPulse({ t, lang = 'en' }) {
                       {loading && <span className="text-[9px] text-[#8a682d]">{t.marketPulseUpdating}</span>}
                     </div>
                     {briefing ? (
-                      <p className="whitespace-pre-wrap text-[13px] leading-6 text-[#ccc]">{briefing}</p>
+                      <BriefingArticle text={briefing} />
                     ) : (
                       <div className="flex items-center gap-2 py-5 text-xs text-[#555]">
                         <RefreshCw size={13} className="spin text-[#f59e0b]" /> {t.marketPulseWriting}

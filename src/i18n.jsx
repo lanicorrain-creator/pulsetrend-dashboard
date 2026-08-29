@@ -1,4 +1,20 @@
 // Translations: 'en' = English, 'sl' = Slovenian
+function slovenianNumberForm(count, forms) {
+  const remainder = Math.abs(Number(count)) % 100
+  if (remainder === 1) return forms[0]
+  if (remainder === 2) return forms[1]
+  if (remainder === 3 || remainder === 4) return forms[2]
+  return forms[3]
+}
+
+function slovenianPairCount(count) {
+  return `${count} ${slovenianNumberForm(count, ['par', 'para', 'pare', 'parov'])}`
+}
+
+function slovenianDirectionalPairCount(count, forms) {
+  return `${count} ${slovenianNumberForm(count, forms)}`
+}
+
 export const T = {
   en: {
     // Header
@@ -82,7 +98,10 @@ export const T = {
     marketPulseLocalLead: (bullish, bearish, neutral, total) => `The latest check covered ${total} pairs. ${bullish} look bullish, ${bearish} look bearish and ${neutral} are moving without a clear direction.`,
     marketPulseLocalFlow: (turnoverShare, advancing, declining) => `There are ${advancing} rising pairs and ${declining} falling pairs. Rising pairs account for ${turnoverShare}% of the trading activity measured between those two groups.`,
     marketPulseLocalFresh: (total, bullish, bearish) => `${total} new trends appeared during the last 15 minutes: ${bullish} are moving up and ${bearish} are moving down.`,
-    marketPulseLocalLeaders: (bulls, bears) => `Bullish standouts include ${bulls}. Bearish standouts include ${bears}.`,
+    marketPulseLocalLeaders: (bulls, bears) => [
+      bulls ? `Bullish standouts include ${bulls}.` : '',
+      bears ? `Bearish standouts include ${bears}.` : '',
+    ].filter(Boolean).join(' ') || 'No suitable bullish or bearish standouts were found.',
     marketPulseLocalMovers: (gainer, gain, loser, loss) => `Over the last 24 hours, ${gainer} leads at ${gain}, while ${loser} is the weakest at ${loss}.`,
     marketPulseLocalBtc: (direction, change) => `Bitcoin currently looks ${direction.toLowerCase()} and has moved ${change} over the last 24 hours.`,
     marketPulseLocalCaution: 'This is a snapshot, not a prediction. Conditions can change quickly, so do not treat one market move as a reason to enter a trade.',
@@ -591,7 +610,7 @@ export const T = {
     marketPulseButtonTitle: 'Odpri najnovejše tržno poročilo PulseNews',
     marketPulseDesk: 'PulseTrend · PulseNews',
     marketPulseTitle: 'PulseNews',
-    marketPulseSubtitle: 'Trenutni tehnični pregled vseh pregledanih trajnih terminskih pogodb USDT na Bybitu.',
+    marketPulseSubtitle: 'Aktualno tehnično poročilo na podlagi vseh trajnih terminskih pogodb USDT na Bybitu.',
     marketPulseScanning: 'Zbiranje tržnih podatkov…',
     marketPulseScanningHint: 'Preverjanje najnovejših tržnih razmer. To lahko traja nekaj trenutkov.',
     marketPulseWriting: 'Priprava tržnega poročila…',
@@ -610,9 +629,9 @@ export const T = {
     marketPulseBriefing: 'Poročilo PulseNews',
     marketPulseUpdating: 'Posodabljanje…',
     marketPulseLocalVersion: 'Prikazan je lokalni podatkovni povzetek, ker komentar AI ni bil na voljo.',
-    marketPulseStrongestBulls: 'Bikovski izstopajoči pari',
-    marketPulseStrongestBears: 'Medvedji izstopajoči pari',
-    marketPulseFreshTape: 'Novi premiki ta trenutek',
+    marketPulseStrongestBulls: 'Najizrazitejši bikovski pari',
+    marketPulseStrongestBears: 'Najizrazitejši medvedji pari',
+    marketPulseFreshTape: 'Najnovejši premiki',
     marketPulseNoFresh: 'Primernih trendov, mlajših od 15 minut, ni bilo mogoče najti.',
     marketPulseNoneWithinLimit: 'noben par znotraj omejitve ±5 %',
     marketPulseNoEligibleStandouts: 'Ni primernih parov znotraj omejitve ±5 %.',
@@ -629,13 +648,16 @@ export const T = {
       strongBearish: 'PULSENEWS — Razmere na trgu so izrazito medvedje',
     }[bias] || 'PULSENEWS — Razmere na trgu so mešane'),
     marketPulseLocalFearGreed: (status) => `Indeks strahu in pohlepa trenutno kaže: ${status}.`,
-    marketPulseLocalLead: (bullish, bearish, neutral, total) => `Pregled je zajel ${total} parov: ${bullish} bikovskih, ${bearish} medvedjih in ${neutral} brez jasne smeri.`,
-    marketPulseLocalFlow: (turnoverShare, advancing, declining) => `Raste ${advancing} parov, pada pa jih ${declining}; rastoči pari predstavljajo ${turnoverShare} % izmerjene trgovalne aktivnosti teh dveh skupin.`,
-    marketPulseLocalFresh: (total, bullish, bearish) => `V zadnjih 15 minutah je bilo zaznanih ${total} novih trendov: ${bullish} navzgor in ${bearish} navzdol.`,
-    marketPulseLocalLeaders: (bulls, bears) => `Med bikovskimi pari izstopajo ${bulls}, med medvedjimi pa ${bears}.`,
+    marketPulseLocalLead: (bullish, bearish, neutral, total) => `Pregled je zajel ${slovenianPairCount(total)}: ${slovenianDirectionalPairCount(bullish, ['bikovski par', 'bikovska para', 'bikovske pare', 'bikovskih parov'])}, ${slovenianDirectionalPairCount(bearish, ['medvedji par', 'medvedja para', 'medvedje pare', 'medvedjih parov'])} in ${slovenianPairCount(neutral)} brez jasne smeri.`,
+    marketPulseLocalFlow: (turnoverShare, advancing, declining) => `Razmerje med rastočimi in padajočimi pari je ${advancing} proti ${declining}. Rastoči pari predstavljajo ${turnoverShare} % izmerjene trgovalne aktivnosti teh dveh skupin.`,
+    marketPulseLocalFresh: (total, bullish, bearish) => `Število novih trendov v zadnjih 15 minutah je ${total}: ${bullish} navzgor in ${bearish} navzdol.`,
+    marketPulseLocalLeaders: (bulls, bears) => [
+      bulls ? `Med bikovskimi pari izstopajo ${bulls}.` : '',
+      bears ? `Med medvedjimi pari izstopajo ${bears}.` : '',
+    ].filter(Boolean).join(' ') || 'Primernih bikovskih ali medvedjih parov ni bilo mogoče najti.',
     marketPulseLocalMovers: (gainer, gain, loser, loss) => `Med primernimi pari ima ${gainer} najmočnejši 24-urni premik (${gain}), ${loser} pa najšibkejšega (${loss}).`,
     marketPulseLocalBtc: (direction, change) => `Bitcoin je trenutno ${direction.toLowerCase()}, njegov 24-urni premik pa znaša ${change}.`,
-    marketPulseLocalCaution: '',
+    marketPulseLocalCaution: 'To je trenutni posnetek, ne napoved. Razmere se lahko hitro spremenijo, zato posamezen tržni premik sam po sebi ni razlog za vstop v posel.',
 
     myWatchlist: 'Moj seznam za spremljanje',
 
