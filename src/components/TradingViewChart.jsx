@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { T as Translations } from '../i18n'
 
@@ -9,6 +9,7 @@ export default function TradingViewChart({ symbol, onClose, t: tProp }) {
   const t = tProp || Translations.en
   const containerRef = useRef(null)
   const widgetRef = useRef(null)
+  const [showGuide, setShowGuide] = useState(false)
 
   const tvSymbol = toTVSymbol(symbol)
   const widgetLocale = t === Translations.sl ? 'sl' : 'en'
@@ -79,15 +80,48 @@ export default function TradingViewChart({ symbol, onClose, t: tProp }) {
             <span className="text-white font-bold text-sm">{symbol}</span>
             <span className="text-[#555] text-[10px]">TradingView</span>
           </div>
-          <button
-            onClick={onClose}
-            title={t.close}
-            aria-label={t.close}
-            className="p-1.5 rounded-lg border border-[#222] text-[#555] hover:text-white hover:border-[#444] transition-colors"
-          >
-            <X size={14} />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowGuide(value => !value)}
+              title={t.showChartReadingGuide}
+              aria-label={t.showChartReadingGuide}
+              aria-expanded={showGuide}
+              className={`flex h-7 w-7 items-center justify-center rounded-full border text-xs font-black leading-none transition-colors ${showGuide ? 'border-[#ff4444] bg-[#ff444422] text-[#ff6666]' : 'border-[#ff444466] bg-[#ff00000a] text-[#ff4444] hover:border-[#ff4444] hover:bg-[#ff000018]'}`}
+            >
+              i
+            </button>
+            <button
+              onClick={onClose}
+              title={t.close}
+              aria-label={t.close}
+              className="p-1.5 rounded-lg border border-[#222] text-[#555] hover:text-white hover:border-[#444] transition-colors"
+            >
+              <X size={14} />
+            </button>
+          </div>
         </div>
+        {showGuide && (
+          <aside className="absolute right-3 top-12 z-20 w-[min(24rem,calc(100%-1.5rem))] rounded-xl border border-[#ff444444] bg-[#151010] p-4 text-[11px] leading-relaxed text-[#bbb] shadow-2xl backdrop-blur">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <p className="font-bold uppercase tracking-wider text-[#ff5555]">{t.chartReadingGuideTitle}</p>
+              <button
+                type="button"
+                onClick={() => setShowGuide(false)}
+                className="text-[#664444] transition-colors hover:text-[#ff7777]"
+                title={t.close}
+                aria-label={t.close}
+              >
+                <X size={12} />
+              </button>
+            </div>
+            <div className="space-y-3">
+              <p>{t.chartReadingGuideBullish}</p>
+              <p>{t.chartReadingGuideSideways}</p>
+              <p>{t.chartReadingGuideBearish}</p>
+            </div>
+          </aside>
+        )}
         {/* Chart */}
         <div
           ref={containerRef}
