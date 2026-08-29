@@ -567,6 +567,8 @@ function Dashboard() {
               </span>
             </div>
 
+            <MarketPulse t={t} lang={lang} />
+
             {lastUpdate && (
               <span className="text-[#333] text-xs hidden sm:block">
                 {lastUpdate.toLocaleTimeString()}
@@ -816,7 +818,6 @@ function Dashboard() {
               t={t}
             />
 
-            <MarketPulse t={t} lang={lang} />
             </div>
             {(loading || (sortMode === 'watchlist' && watchlistLoading)) && <div className="w-4 h-4 border-2 border-[#05a70a] border-t-transparent rounded-full spin" />}
           </div>
