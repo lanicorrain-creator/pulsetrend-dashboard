@@ -11,8 +11,9 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react'
+import { getFearAndGreed } from '../services/fearGreed'
+import { getPulseNewsWatchlist, isPulseNewsCandidate } from '../services/pulseNews'
 import { scanMarketSnapshot } from '../services/scoreScan'
-import { isPulseNewsCandidate } from '../services/pulseNews'
 
 function pairName(row) {
   return row?.ticker?.symbol?.replace('USDT', '') || '—'
@@ -42,6 +43,33 @@ function mentionsExcludedPair(text, snapshot) {
   return excludedSymbols.some(symbol => text.includes(symbol))
 }
 
+function getFearGreedLabel(fearGreed, t) {
+  if (!fearGreed) return t.marketPulseFearGreedUnavailable
+  return t.marketPulseFearGreedLabels[fearGreed.classificationKey] || fearGreed.classification
+}
+
+function getFearGreedColor(fearGreed) {
+  if (!fearGreed) return '#666'
+  if (fearGreed.value <= 25) return '#ef4444'
+  if (fearGreed.value <= 45) return '#f97316'
+  if (fearGreed.value < 55) return '#f59e0b'
+  if (fearGreed.value < 75) return '#84cc16'
+  return '#22c55e'
+}
+
+function getWorthWatchingLine(snapshot, t) {
+  const pairs = getPulseNewsWatchlist(snapshot.bullishRows).map(pairName)
+  return pairs.length
+    ? t.marketPulseWorthWatching(pairs.join(', '))
+    : t.marketPulseWorthWatchingNone
+}
+
+function stripGeneratedWatchList(text) {
+  return text
+    .replace(/\n\s*(?:[-*]\s*)?(?:worth watching|vredno spremljati)\s*:.*$/is, '')
+    .trim()
+}
+
 function getLocalBriefing(snapshot, t) {
   const eligibleRows = snapshot.rows.filter(isPulseNewsCandidate)
   const eligibleBulls = snapshot.bullishRows.filter(isPulseNewsCandidate)
@@ -57,6 +85,9 @@ function getLocalBriefing(snapshot, t) {
 
   return [
     t.marketPulseLocalHeadline(t.marketPulseBiasLabels[snapshot.bias]),
+    snapshot.fearGreed
+      ? t.marketPulseLocalFearGreed(getFearGreedLabel(snapshot.fearGreed, t))
+      : '',
     t.marketPulseLocalLead(
       snapshot.bullishRows.length,
       snapshot.bearishRows.length,
@@ -89,6 +120,7 @@ function getLocalBriefing(snapshot, t) {
         )
       : '',
     t.marketPulseLocalCaution,
+    getWorthWatchingLine(snapshot, t),
   ].filter(Boolean).join('\n\n')
 }
 
@@ -119,24 +151,26 @@ function buildPrompt(snapshot, t) {
     percentOfDirectionalTurnoverInAdvancingPairs: Math.round(snapshot.advancingTurnoverShare * 100),
     freshTrendsUnder15Minutes: fresh,
     bullishStandouts: compactRows(snapshot.bullishRows),
+    verifiedWorthWatchingHighestOverallBullish: compactRows(getPulseNewsWatchlist(snapshot.bullishRows)),
     bearishStandouts: compactRows(snapshot.bearishRows),
     top24hGainersWithinLimit: compactRows(sortedEligible),
     top24hLosersWithinLimit: compactRows([...sortedEligible].reverse()),
     btc: snapshot.btc && isPulseNewsCandidate(snapshot.btc) ? compactRows([snapshot.btc])[0] : null,
+    fearAndGreedStatus: snapshot.fearGreed?.classification || null,
     namedPairMoveLimit: 'Only pairs between -5% and +5% over 24 hours may be named.',
   }
 
   return `You are the PulseTrend PulseNews desk. Write a concise, engaging current-market wire briefing using ONLY the measured facts below.
 
-This is technical market-flow commentary, not an external news feed. Write for a complete beginner using short sentences and ordinary language. Never mention scores, scoring systems, indicator names, formulas, or unexplained trading jargon. Explain the market as broadly bullish, bearish, or mixed; say whether more pairs are rising or falling; identify fresh moves and notable pairs; and give one simple caution.
+This is technical market-flow commentary, not an external news feed. Write for a complete beginner using short sentences and ordinary language. Never mention scores, scoring systems, indicator names, formulas, or unexplained trading jargon. Explain the market as broadly bullish, bearish, or mixed; say whether more pairs are rising or falling; include the Fear & Greed status when available; identify fresh moves and notable pairs; and give one simple caution.
 
 Do not invent events, catalysts, reasons for price movement, quotes, forecasts, probabilities, or data. Do not say that a move was caused by something. Clearly describe mixed or conflicting evidence. Mention that conditions can change. Do not tell the reader to buy, sell, long, or short. Never name, feature, or suggest watching a pair that moved more than 5% up or down during the last 24 hours; all named-pair lists below are already filtered to that limit.
 
 Format:
 - Start with one clear news-style headline.
 - Follow with two short, beginner-friendly paragraphs.
-- Finish with a line beginning "Worth watching:" (translate that phrase when requested), naming up to four notable pairs and the simple measured reason each stands out.
-- Keep the complete response between 90 and 130 words.
+- Do not add a "Worth watching" section; the app adds a verified list after your commentary.
+- Keep the complete response between 75 and 110 words.
 
 ${t.aiLanguageInstruction}
 
@@ -166,11 +200,11 @@ export default function MarketPulse({ t, lang = 'en' }) {
         model: 'fast',
       })
       if (requestIdRef.current !== requestId) return
-      const text = response?.text?.trim()
+      const text = stripGeneratedWatchList(response?.text?.trim() || '')
       const acceptedText = text
         && !containsScoreLanguage(text)
         && !mentionsExcludedPair(text, marketSnapshot)
-        ? text
+        ? `${text}\n\n${getWorthWatchingLine(marketSnapshot, t)}`
         : ''
       setBriefing(acceptedText || fallback)
       setUsedFallback(!acceptedText)
@@ -190,16 +224,20 @@ export default function MarketPulse({ t, lang = 'en' }) {
     setProgress({ phase: 'starting', scanned: 0, total: 0 })
 
     try {
-      const marketSnapshot = await scanMarketSnapshot(
-        nextProgress => {
-          if (requestIdRef.current === requestId) setProgress(nextProgress)
-        },
-        () => requestIdRef.current !== requestId,
-        { force },
-      )
+      const [marketSnapshot, fearGreed] = await Promise.all([
+        scanMarketSnapshot(
+          nextProgress => {
+            if (requestIdRef.current === requestId) setProgress(nextProgress)
+          },
+          () => requestIdRef.current !== requestId,
+          { force },
+        ),
+        getFearAndGreed({ force }).catch(() => null),
+      ])
       if (!marketSnapshot || requestIdRef.current !== requestId) return
-      setSnapshot(marketSnapshot)
-      await generateBriefing(marketSnapshot, requestId)
+      const completeSnapshot = { ...marketSnapshot, fearGreed }
+      setSnapshot(completeSnapshot)
+      await generateBriefing(completeSnapshot, requestId)
     } catch (scanError) {
       if (requestIdRef.current !== requestId) return
       setError(scanError?.message || t.marketPulseUnknownError)
@@ -328,6 +366,22 @@ export default function MarketPulse({ t, lang = 'en' }) {
                         {t.marketPulseBiasLabels[snapshot.bias]}
                       </p>
                     </div>
+                    <div className="sm:border-l sm:border-[#262626] sm:pl-5">
+                      <p className="text-[9px] font-bold uppercase tracking-widest text-[#555]">{t.marketPulseFearGreed}</p>
+                      <p className="mt-1 text-sm font-black" style={{ color: getFearGreedColor(snapshot.fearGreed) }}>
+                        {getFearGreedLabel(snapshot.fearGreed, t)}
+                      </p>
+                      {snapshot.fearGreed && (
+                        <a
+                          href="https://alternative.me/crypto/fear-and-greed-index/"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="mt-0.5 block text-[8px] text-[#555] underline decoration-[#333] underline-offset-2 hover:text-[#888]"
+                        >
+                          {t.marketPulseFearGreedSource}
+                        </a>
+                      )}
+                    </div>
                     <div className="flex items-center gap-2 text-[10px] text-[#555]">
                       <Clock3 size={12} />
                       {new Date(snapshot.generatedAt).toLocaleString(dateLocale, { dateStyle: 'medium', timeStyle: 'short' })}
@@ -362,9 +416,8 @@ export default function MarketPulse({ t, lang = 'en' }) {
                   </div>
 
                   <div className="rounded-2xl border border-[#222] bg-[#0e0e0e] p-4">
-                    <div className="mb-3 flex items-center justify-between">
+                    <div className="mb-3">
                       <p className="text-[10px] font-black uppercase tracking-[0.16em] text-[#777]">{t.marketPulseFreshTape}</p>
-                      <span className="text-[9px] text-[#444]">{t.marketPulseUnder15}</span>
                     </div>
                     {reportFreshRows.length ? (
                       <div className="flex flex-wrap gap-2">
@@ -384,7 +437,6 @@ export default function MarketPulse({ t, lang = 'en' }) {
                     )}
                   </div>
 
-                  <p className="text-[9px] text-[#66583f]">{t.marketPulseMoveFilter}</p>
                   {snapshot.failures > 0 && (
                     <p className="text-[9px] text-[#865]">{t.marketPulsePairFailures(snapshot.failures)}</p>
                   )}
