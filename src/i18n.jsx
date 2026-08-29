@@ -618,7 +618,7 @@ export const T = {
     marketPulseLocalLeaders: (bulls, bears) => `Med bikovskimi pari izstopajo ${bulls}. Med medvedjimi pari izstopajo ${bears}.`,
     marketPulseLocalMovers: (gainer, gain, loser, loss) => `V zadnjih 24 urah vodi ${gainer} z ${gain}, medtem ko je ${loser} najšibkejši z ${loss}.`,
     marketPulseLocalBtc: (direction, change) => `Bitcoin trenutno deluje ${direction.toLowerCase()} in se je v zadnjih 24 urah premaknil za ${change}.`,
-    marketPulseLocalCaution: 'To je trenutni posnetek in ne napoved. Razmere se lahko hitro spremenijo, zato naj en sam premik ne bo razlog za vstop v posel.',
+    marketPulseLocalCaution: '',
 
     myWatchlist: 'Moj seznam za spremljanje',
 
