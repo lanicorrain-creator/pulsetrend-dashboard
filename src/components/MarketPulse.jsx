@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   Activity,
   AlertTriangle,
@@ -275,7 +276,7 @@ export default function MarketPulse({ t, lang = 'en' }) {
         {loading && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#f59e0b]" />}
       </button>
 
-      {open && (
+      {open && createPortal(
         <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm" onClick={() => setOpen(false)}>
           <section
             role="dialog"
@@ -443,7 +444,8 @@ export default function MarketPulse({ t, lang = 'en' }) {
               )}
             </div>
           </section>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   )
