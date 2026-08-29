@@ -330,9 +330,7 @@ export default function MarketPulse({ t, lang = 'en' }) {
                   <p className="text-sm font-bold text-white">
                     {progress?.phase === 'writing'
                       ? t.marketPulseWriting
-                      : progress?.phase === 'starting'
-                        ? t.marketPulseStarting
-                        : t.marketPulseScanning(progress?.scanned || 0, progress?.total || 0)}
+                      : t.marketPulseScanning}
                   </p>
                   <p className="mt-1 max-w-md text-[11px] leading-relaxed text-[#555]">{t.marketPulseScanningHint}</p>
                   {progress?.total > 0 && progress.phase !== 'writing' && (
