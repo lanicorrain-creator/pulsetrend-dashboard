@@ -46,6 +46,7 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
 
   // ── Hooks must be called unconditionally (Rules of Hooks) ──────────────────
   const [showInfo, setShowInfo] = useState(false)
+  const [showChartGuide, setShowChartGuide] = useState(false)
   const [showTest, setShowTest] = useState(false)
   const [showChart, setShowChart] = useState(false)
 
@@ -176,13 +177,48 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
             )}
           </div>
           <div>
-            <button
-              onClick={() => setShowChart(true)}
-              className="font-bold text-white text-base leading-tight hover:text-[#f59e0b] transition-colors text-left"
-              title={t.openTradingView}
-            >
-              {ticker.symbol.replace('USDT', '')}
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => setShowChart(true)}
+                className="font-bold text-white text-base leading-tight hover:text-[#f59e0b] transition-colors text-left"
+                title={t.openTradingView}
+              >
+                {ticker.symbol.replace('USDT', '')}
+              </button>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowChartGuide(value => !value)}
+                  className={`flex h-5 w-5 items-center justify-center rounded-full border text-[11px] font-black leading-none transition-colors ${showChartGuide ? 'border-[#ff4444] bg-[#ff444422] text-[#ff5555]' : 'border-[#ff444466] bg-[#ff00000a] text-[#ff4444] hover:border-[#ff4444] hover:bg-[#ff000018]'}`}
+                  title={t.showChartReadingGuide}
+                  aria-label={t.showChartReadingGuide}
+                  aria-expanded={showChartGuide}
+                >
+                  i
+                </button>
+                {showChartGuide && (
+                  <div className="absolute left-0 top-full z-[70] mt-2 w-[min(19rem,calc(100vw-2rem))] rounded-xl border border-[#ff444444] bg-[#151010] p-4 text-[10px] leading-relaxed text-[#aaa] shadow-2xl">
+                    <div className="mb-3 flex items-center justify-between gap-3">
+                      <p className="font-bold uppercase tracking-wider text-[#ff5555]">{t.chartReadingGuideTitle}</p>
+                      <button
+                        type="button"
+                        onClick={() => setShowChartGuide(false)}
+                        className="text-[#664444] transition-colors hover:text-[#ff7777]"
+                        title={t.close}
+                        aria-label={t.close}
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                    <div className="space-y-3">
+                      <p>{t.chartReadingGuideBullish}</p>
+                      <p>{t.chartReadingGuideSideways}</p>
+                      <p>{t.chartReadingGuideBearish}</p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
             {/* Coin note */}
             <div className="flex items-center gap-1 mt-0.5">
               {!noteEditing && (
