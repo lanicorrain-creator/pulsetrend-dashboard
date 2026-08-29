@@ -72,6 +72,11 @@ function stripGeneratedWatchList(text) {
     .trim()
 }
 
+function hasPulseNewsStructure(text) {
+  const sections = text.split(/\n\s*\n/).map(section => section.trim()).filter(Boolean)
+  return sections.length === 3 && sections[0].length <= 160
+}
+
 function getLocalBriefing(snapshot, t) {
   const eligibleRows = snapshot.rows.filter(isPulseNewsCandidate)
   const eligibleBulls = snapshot.bullishRows.filter(isPulseNewsCandidate)
@@ -85,8 +90,7 @@ function getLocalBriefing(snapshot, t) {
   const topGainer = sortedMovers[0]
   const topLoser = sortedMovers.at(-1)
 
-  return [
-    t.marketPulseLocalHeadline(t.marketPulseBiasLabels[snapshot.bias]),
+  const openingParagraph = [
     snapshot.fearGreed
       ? t.marketPulseLocalFearGreed(getFearGreedLabel(snapshot.fearGreed, t))
       : '',
@@ -101,6 +105,9 @@ function getLocalBriefing(snapshot, t) {
       snapshot.advancingRows.length,
       snapshot.decliningRows.length,
     ),
+  ].filter(Boolean).join(' ')
+
+  const detailParagraph = [
     t.marketPulseLocalFresh(
       eligibleFresh.length,
       eligibleFresh.filter(row => row.signal.candleGreen === true).length,
@@ -122,11 +129,33 @@ function getLocalBriefing(snapshot, t) {
         )
       : '',
     t.marketPulseLocalCaution,
+  ].filter(Boolean).join(' ')
+
+  return [
+    t.marketPulseLocalHeadline(snapshot.bias),
+    openingParagraph,
+    detailParagraph,
     getWorthWatchingLine(snapshot, t),
   ].filter(Boolean).join('\n\n')
 }
 
-function buildPrompt(snapshot, t) {
+function getPulseNewsLanguageInstructions(lang) {
+  if (lang === 'sl') {
+    return `OUTPUT LANGUAGE AND STYLE:
+- Piši izključno v naravni, knjižni slovenščini. Besedilo mora zveneti kot izvirno slovensko finančno poročilo, ne kot dobesedni prevod iz angleščine.
+- Ohraniti moraš popolnoma enako zgradbo kot angleška različica: ena kratka naslovna vrstica, prazna vrstica, nato dva kratka odstavka.
+- Uporabljaj kratke, slovnično pravilne povedi in dosledno pravilne oblike izrazov bikovski, medvedji in mešani glede na spol ter število samostalnika.
+- Simbolov trgovalnih parov in imena PulseNews ne prevajaj.
+- Stanje Fear & Greed prevedi naravno: Extreme Fear = skrajni strah, Fear = strah, Neutral = nevtralno, Greed = pohlep, Extreme Greed = skrajni pohlep.
+- Ne dodajaj splošnega opozorila ali povedi, da poročilo ni napoved.`
+  }
+
+  return `OUTPUT LANGUAGE AND STYLE:
+- Write entirely in polished, natural English.
+- Use one short headline followed by exactly two short paragraphs.`
+}
+
+function buildPrompt(snapshot, lang) {
   const eligibleRows = snapshot.rows.filter(isPulseNewsCandidate)
   const compactRows = rows => rows.filter(isPulseNewsCandidate).slice(0, 5).map(row => ({
     pair: row.ticker.symbol,
@@ -139,6 +168,10 @@ function buildPrompt(snapshot, t) {
   }))
 
   const sortedEligible = [...eligibleRows].sort((a, b) => b.ticker.change24h - a.ticker.change24h)
+
+  const cautionInstruction = lang === 'sl'
+    ? 'Do not add a generic caution or disclaimer sentence to the Slovenian report.'
+    : 'Give one simple caution about changing market conditions.'
 
   const facts = {
     measuredAt: new Date(snapshot.generatedAt).toISOString(),
@@ -164,7 +197,7 @@ function buildPrompt(snapshot, t) {
 
   return `You are the PulseTrend PulseNews desk. Write a concise, engaging current-market wire briefing using ONLY the measured facts below.
 
-This is technical market-flow commentary, not an external news feed. Write for a complete beginner using short sentences and ordinary language. Never mention scores, scoring systems, indicator names, formulas, or unexplained trading jargon. Explain the market as broadly bullish, bearish, or mixed; say whether more pairs are rising or falling; include the Fear & Greed status when available; identify fresh moves and notable pairs; and give one simple caution.
+This is technical market-flow commentary, not an external news feed. Write for a complete beginner using short sentences and ordinary language. Never mention scores, scoring systems, indicator names, formulas, or unexplained trading jargon. Explain the market as broadly bullish, bearish, or mixed; say whether more pairs are rising or falling; include the Fear & Greed status when available; and identify fresh moves and notable pairs. ${cautionInstruction}
 
 Do not invent events, catalysts, reasons for price movement, quotes, forecasts, probabilities, or data. Do not say that a move was caused by something. Clearly describe mixed or conflicting evidence. Mention that conditions can change. Do not tell the reader to buy, sell, long, or short. Never name, feature, or suggest watching a pair that moved more than 5% up or down during the last 24 hours; all named-pair lists below are already filtered to that limit.
 
@@ -174,7 +207,7 @@ Format:
 - Do not add a "Worth watching" section; the app adds a verified list after your commentary.
 - Keep the complete response between 75 and 110 words.
 
-${t.aiLanguageInstruction}
+${getPulseNewsLanguageInstructions(lang)}
 
 MEASURED FACTS:
 ${JSON.stringify(facts, null, 2)}`
@@ -188,19 +221,19 @@ export default function MarketPulse({ t, lang = 'en' }) {
   const [briefing, setBriefing] = useState('')
   const [usedFallback, setUsedFallback] = useState(false)
   const [error, setError] = useState('')
-  const [loadingQuote, setLoadingQuote] = useState(() => getRandomTradingQuote(lang))
+  const [loadingQuote, setLoadingQuote] = useState(() => getRandomTradingQuote('en'))
   const requestIdRef = useRef(0)
 
   useEffect(() => {
     if (!loading || snapshot) return undefined
 
-    setLoadingQuote(previous => getRandomTradingQuote(lang, previous))
+    setLoadingQuote(previous => getRandomTradingQuote('en', previous))
     const quoteInterval = window.setInterval(() => {
-      setLoadingQuote(previous => getRandomTradingQuote(lang, previous))
+      setLoadingQuote(previous => getRandomTradingQuote('en', previous))
     }, 7000)
 
     return () => window.clearInterval(quoteInterval)
-  }, [lang, loading, snapshot])
+  }, [loading, snapshot])
 
   const generateBriefing = useCallback(async (marketSnapshot, requestId) => {
     setProgress(previous => ({ ...previous, phase: 'writing' }))
@@ -210,12 +243,13 @@ export default function MarketPulse({ t, lang = 'en' }) {
       const Nxcode = window.Nxcode
       if (!Nxcode?.ai?.generate) throw new Error('AI gateway unavailable')
       const response = await Nxcode.ai.generate({
-        prompt: buildPrompt(marketSnapshot, t),
+        prompt: buildPrompt(marketSnapshot, lang),
         model: 'fast',
       })
       if (requestIdRef.current !== requestId) return
       const text = stripGeneratedWatchList(response?.text?.trim() || '')
       const acceptedText = text
+        && hasPulseNewsStructure(text)
         && !containsScoreLanguage(text)
         && !mentionsExcludedPair(text, marketSnapshot)
         ? `${text}\n\n${getWorthWatchingLine(marketSnapshot, t)}`
@@ -227,7 +261,7 @@ export default function MarketPulse({ t, lang = 'en' }) {
       setBriefing(fallback)
       setUsedFallback(true)
     }
-  }, [t])
+  }, [lang, t])
 
   const loadPulse = useCallback(async (force = false) => {
     const requestId = ++requestIdRef.current

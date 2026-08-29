@@ -567,7 +567,7 @@ function Dashboard() {
               </span>
             </div>
 
-            <MarketPulse t={t} lang={lang} />
+            <MarketPulse key={lang} t={t} lang={lang} />
 
             {lastUpdate && (
               <span className="text-[#333] text-xs hidden sm:block">
