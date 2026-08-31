@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { T as Translations } from '../i18n'
 
 // Maps a Bybit perpetual symbol to TradingView format.
 const toTVSymbol = (symbol) => `BYBIT:${symbol}.P`
 
-export default function TradingViewChart({ symbol, onClose, t: tProp, lowered = false }) {
+export default function TradingViewChart({ symbol, onClose, t: tProp }) {
   const t = tProp || Translations.en
   const containerRef = useRef(null)
   const widgetRef = useRef(null)
@@ -64,14 +65,14 @@ export default function TradingViewChart({ symbol, onClose, t: tProp, lowered = 
     return () => window.removeEventListener('keydown', handler)
   }, [onClose])
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center"
+      className="fixed inset-0 z-[10000] flex items-center justify-center p-3"
       style={{ backgroundColor: 'rgba(0,0,0,0.85)' }}
       onClick={onClose}
     >
       <div
-        className={`relative h-[80vh] w-[90vw] max-w-6xl overflow-hidden rounded-2xl border border-[#222] bg-[#0d0d0d] shadow-2xl ${lowered ? 'translate-y-[4vh]' : ''}`}
+        className="relative h-[80vh] w-[90vw] max-w-6xl overflow-hidden rounded-2xl border border-[#222] bg-[#0d0d0d] shadow-2xl"
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
@@ -129,6 +130,7 @@ export default function TradingViewChart({ symbol, onClose, t: tProp, lowered = 
           style={{ height: 'calc(100% - 44px)', width: '100%' }}
         />
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
