@@ -2,8 +2,8 @@
 // All calls go through the public REST v5 API (no auth needed for market data).
 // Authenticated endpoints (trading) use HMAC-SHA256 signing via the user's API key.
 
-import { hmacSha256Hex } from './hmac'
-import { getCryptoLinearSymbols } from './bybitUniverse'
+import { hmacSha256Hex } from './hmac.js'
+import { getCryptoLinearSymbols } from './bybitUniverse.js'
 
 const BASE = 'https://api.bybit.com'
 
@@ -248,6 +248,17 @@ async function getCryptoLinearTickerList() {
   ))
 }
 
+async function requireCryptoLinearSymbol(symbol) {
+  const normalizedSymbol = String(symbol || '').trim().toUpperCase()
+  const cryptoSymbols = await getCachedCryptoLinearSymbols()
+
+  if (!cryptoSymbols.has(normalizedSymbol)) {
+    throw new Error(`${normalizedSymbol || 'Symbol'} is not an active Bybit crypto USDT perpetual`)
+  }
+
+  return normalizedSymbol
+}
+
 function normalizeLinearTicker(ticker) {
   return {
     symbol:       ticker.symbol,
@@ -407,8 +418,10 @@ export async function searchFutures(query = '') {
 
 /** Get OHLCV klines for a symbol. For limit > 1000, paginates automatically. */
 export async function getKlines(symbol, interval = '60', limit = 200) {
+  const cryptoSymbol = await requireCryptoLinearSymbol(symbol)
+
   if (limit <= 1000) {
-    const result = await get('/v5/market/kline', { category: 'linear', symbol, interval, limit })
+    const result = await get('/v5/market/kline', { category: 'linear', symbol: cryptoSymbol, interval, limit })
     const raw = (result.list || []).reverse()
     return raw.map(k => ({
       time:   parseInt(k[0]),
@@ -427,7 +440,7 @@ export async function getKlines(symbol, interval = '60', limit = 200) {
 
   while (remaining > 0) {
     const batch = Math.min(remaining, 1000)
-    const params = { category: 'linear', symbol, interval, limit: batch }
+    const params = { category: 'linear', symbol: cryptoSymbol, interval, limit: batch }
     if (end) params.end = end
     const result = await get('/v5/market/kline', params)
     const raw = result.list || []
@@ -463,11 +476,12 @@ export async function getKlines(symbol, interval = '60', limit = 200) {
   return deduped
 }
 
-/** Get ticker details for a single symbol */
+/** Get ticker details for a single crypto-only symbol. */
 export async function getTicker(symbol) {
-  const result = await get('/v5/market/tickers', { category: 'linear', symbol })
+  const cryptoSymbol = await requireCryptoLinearSymbol(symbol)
+  const result = await get('/v5/market/tickers', { category: 'linear', symbol: cryptoSymbol })
   const t = result.list?.[0]
-  if (!t) throw new Error(`Symbol ${symbol} not found`)
+  if (!t) throw new Error(`Symbol ${cryptoSymbol} not found`)
   return {
     symbol:       t.symbol,
     price:        parseFloat(t.lastPrice),
