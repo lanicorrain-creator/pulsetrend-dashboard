@@ -97,7 +97,7 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
   const htfBg    = htfWarn ? 'color-mix(in srgb, var(--amber) 9%, transparent)' : htfGreen === true ? 'color-mix(in srgb, var(--green) 9%, transparent)' : htfGreen === false ? 'color-mix(in srgb, var(--red) 9%, transparent)' : '#ffffff08'
 
   // RSI status — overbought above 60, oversold below 40, otherwise neutral.
-  const { score: scoreFinal, classification: scoreClassification, status: scoreStatus } = calculateOverallScore(sig)
+  const { classification: scoreClassification, status: scoreStatus } = calculateOverallScore(sig)
   const obColor = '#888'
   const obBg    = '#ffffff08'
 
@@ -335,7 +335,7 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
               className="text-xs font-bold px-2 py-0.5 rounded-lg"
               style={{ color: scoreColor, backgroundColor: scoreColor + '22' }}
             >
-              {scoreFinal.toFixed(1)} · {scoreLabel}
+              {scoreLabel}
             </span>
             <div className="relative">
               <button
