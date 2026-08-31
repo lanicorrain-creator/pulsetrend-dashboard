@@ -148,7 +148,6 @@ export default function SentimentBar({ coinData, btcSignal = null, t: tProp }) {
           </p>
           <span className="text-white font-bold text-xl" style={{ color }}>{label}</span>
         </div>
-        <span className="text-[#333] text-xs font-mono">{avgScore >= 0 ? '+' : ''}{avgScore.toFixed(0)}</span>
       </div>
 
       {/* Bar */}
