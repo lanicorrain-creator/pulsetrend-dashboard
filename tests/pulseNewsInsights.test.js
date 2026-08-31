@@ -58,8 +58,6 @@ test('calculates market breadth as transparent counts and percentages', () => {
     bullishPct: 33,
     bearishPct: 33,
     neutralPct: 33,
-    advancingTurnoverPct: 40,
-    decliningTurnoverPct: 60,
   })
 })
 
@@ -78,6 +76,8 @@ test('compares the current snapshot with a compact stored summary', () => {
   assert.equal(comparison.biasChanged, true)
   assert.equal(comparison.previousBias, 'mixed')
   assert.equal(comparison.currentBias, 'bullish')
+  assert.equal(comparison.advancingDelta, undefined)
+  assert.equal(comparison.turnoverShareDelta, undefined)
   assert.deepEqual(comparison.newFreshSymbols, ['BTCUSDT'])
 })
 

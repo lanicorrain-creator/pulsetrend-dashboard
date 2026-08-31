@@ -47,8 +47,8 @@ function formatAge(ms) {
   return minutes < 1 ? '<1m' : `${minutes}m`
 }
 
-function formatDelta(value, suffix = '') {
-  return `${value > 0 ? '+' : ''}${value}${suffix}`
+function formatDelta(value) {
+  return `${value > 0 ? '+' : ''}${value}`
 }
 
 const PREVIOUS_SNAPSHOT_KEY = 'pulse_news_last_snapshot'
@@ -722,11 +722,9 @@ function SinceLastUpdate({ comparison, t, dateLocale }) {
                 )
               : t.marketPulseDirectionUnchanged(t.marketPulseBiasLabels[comparison.currentBias])}
           </p>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2">
             <ChangeMetric label={t.marketPulseBullishChange} value={comparison.bullishDelta} />
             <ChangeMetric label={t.marketPulseBearishChange} value={comparison.bearishDelta} inverse />
-            <ChangeMetric label={t.marketPulseAdvancingChange} value={comparison.advancingDelta} />
-            <ChangeMetric label={t.marketPulseTurnoverChange} value={comparison.turnoverShareDelta} suffix=" pp" />
           </div>
           <p className="text-[10px] text-[#555]">
             {comparison.newFreshSymbols.length
@@ -739,14 +737,14 @@ function SinceLastUpdate({ comparison, t, dateLocale }) {
   )
 }
 
-function ChangeMetric({ label, value, suffix = '', inverse = false }) {
+function ChangeMetric({ label, value, inverse = false }) {
   const positive = inverse ? value < 0 : value > 0
   const negative = inverse ? value > 0 : value < 0
   const color = positive ? 'var(--green)' : negative ? 'var(--red)' : '#777'
   return (
     <div className="rounded-xl border border-[#202020] bg-[#111] p-2.5">
       <p className="text-[8px] font-bold uppercase tracking-wide text-[#444]">{label}</p>
-      <p className="mt-1 text-sm font-black" style={{ color }}>{formatDelta(value, suffix)}</p>
+      <p className="mt-1 text-sm font-black" style={{ color }}>{formatDelta(value)}</p>
     </div>
   )
 }
@@ -769,16 +767,6 @@ function BreadthPanel({ breadth, t }) {
       <div className="grid gap-4 md:grid-cols-2">
         <BreadthGroup title={t.marketPulsePriceBreadth} parts={priceParts} />
         <BreadthGroup title={t.marketPulseTechnicalBreadth} parts={technicalParts} />
-      </div>
-      <div className="mt-4 border-t border-[#1d1d1d] pt-3">
-        <div className="mb-1.5 flex justify-between text-[9px] text-[#555]">
-          <span>{t.marketPulseAdvancingTurnover}: {breadth.advancingTurnoverPct}%</span>
-          <span>{t.marketPulseDecliningTurnover}: {breadth.decliningTurnoverPct}%</span>
-        </div>
-        <div className="flex h-2 overflow-hidden rounded-full bg-[#161616]">
-          <span className="h-full bg-[var(--green)]" style={{ width: `${breadth.advancingTurnoverPct}%` }} />
-          <span className="h-full bg-[var(--red)]" style={{ width: `${breadth.decliningTurnoverPct}%` }} />
-        </div>
       </div>
     </section>
   )

@@ -13,9 +13,6 @@ export function summarizePulseSnapshot(snapshot) {
     bullishPairs: snapshot.bullishRows?.length || 0,
     bearishPairs: snapshot.bearishRows?.length || 0,
     neutralPairs: snapshot.neutralRows?.length || 0,
-    advancingPairs: snapshot.advancingRows?.length || 0,
-    decliningPairs: snapshot.decliningRows?.length || 0,
-    advancingTurnoverShare: snapshot.advancingTurnoverShare ?? 0.5,
     freshSymbols: (snapshot.freshRows || []).map(row => row.ticker.symbol),
   }
 }
@@ -33,10 +30,6 @@ export function comparePulseSnapshots(current, previous) {
     currentBias: currentSummary.bias,
     bullishDelta: currentSummary.bullishPairs - (previous.bullishPairs || 0),
     bearishDelta: currentSummary.bearishPairs - (previous.bearishPairs || 0),
-    advancingDelta: currentSummary.advancingPairs - (previous.advancingPairs || 0),
-    turnoverShareDelta: Math.round(
-      (currentSummary.advancingTurnoverShare - (previous.advancingTurnoverShare ?? 0.5)) * 100,
-    ),
     newFreshSymbols: currentSummary.freshSymbols.filter(symbol => !previousSymbols.has(symbol)),
   }
 }
@@ -49,7 +42,6 @@ export function getMarketBreadth(snapshot) {
   const bullish = snapshot?.bullishRows?.length || 0
   const bearish = snapshot?.bearishRows?.length || 0
   const neutral = snapshot?.neutralRows?.length || 0
-  const advancingTurnover = Math.round((snapshot?.advancingTurnoverShare ?? 0.5) * 100)
 
   return {
     total,
@@ -65,8 +57,6 @@ export function getMarketBreadth(snapshot) {
     bullishPct: percent(bullish, total),
     bearishPct: percent(bearish, total),
     neutralPct: percent(neutral, total),
-    advancingTurnoverPct: advancingTurnover,
-    decliningTurnoverPct: 100 - advancingTurnover,
   }
 }
 
