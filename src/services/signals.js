@@ -86,6 +86,18 @@ export function calcEma200(candles) {
   return arr[arr.length - 1]
 }
 
+// Keep Current Trend identical in lightweight scans, search results, watchlists,
+// and full coin cards. A 1,000-bar warm-up leaves less than 0.005% of the EMA's
+// initial seed weight while fitting in one Bybit kline response.
+export const EMA200_WARMUP_CANDLES = 1000
+
+export function calcCurrentTrendEmas(klines1m, klines5m) {
+  return {
+    ema200_1m: calcEma200(klines1m?.slice(-EMA200_WARMUP_CANDLES)),
+    ema200_5m: calcEma200(klines5m?.slice(-EMA200_WARMUP_CANDLES)),
+  }
+}
+
 /**
  * Compute full VWAP array from candle array (not just last value).
  * Returns array of vwap values aligned to each candle bar.

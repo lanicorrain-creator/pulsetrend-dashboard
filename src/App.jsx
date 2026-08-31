@@ -12,7 +12,8 @@ import { ChevronDown } from 'lucide-react'
 import { getTopCoins, getTopCoinsByVolume, getBiggestGainers, getBiggestLosers, getKlines, searchFutures, getTicker } from './services/bybit'
 import { scanFreshTrends } from './services/freshTrend'
 import { scanOverallScores } from './services/scoreScan'
-import { calcSignals, calcVwap, calcEma200, calcRocketRegime, calcTrendDuration, calcPriceActionDuration } from './services/signals'
+import { calcSignals, calcVwap, calcCurrentTrendEmas, calcRocketRegime, calcTrendDuration, calcPriceActionDuration } from './services/signals'
+import { calculateOverallScore } from './services/overallScore'
 import { T } from './i18n'
 
 const TF_BASE = '5'   // 5m — main signals on cards
@@ -368,10 +369,7 @@ function Dashboard() {
               v1440: calcVwap(klines1d),
             }
             // Cross-TF EMA200 for candle color (Pine: ema200_1m vs ema200_5m)
-            const crossEmas = {
-              ema200_1m: calcEma200(klines1m),
-              ema200_5m: calcEma200(klines5m),
-            }
+            const crossEmas = calcCurrentTrendEmas(klines1m, klines5m)
             const sig1h = calcSignals(klines1h, TF_HTF,  htfVwaps)
             const sig   = calcSignals(klines5m, TF_BASE, htfVwaps, crossEmas, { k30m: klines30m, k1h: klines1h, k3h: klines3h, k4h: klines4h })
             // Rocket regime: scan 1H bars with per-bar aligned VWAP+EMA data
@@ -451,7 +449,7 @@ function Dashboard() {
       }
     }
     const htfVwaps = { v30: calcVwap(klines30m), v60: calcVwap(klines1h), v180: calcVwap(klines3h), v240: calcVwap(klines4h), v480: calcVwap(k8hData), v1440: calcVwap(klines1d) }
-    const crossEmas = { ema200_1m: calcEma200(klines1m), ema200_5m: calcEma200(klines5m) }
+    const crossEmas = calcCurrentTrendEmas(klines1m, klines5m)
     const sig1h = calcSignals(klines1h, TF_HTF,  htfVwaps)
     const sig   = calcSignals(klines5m, TF_BASE, htfVwaps, crossEmas, { k30m: klines30m, k1h: klines1h, k3h: klines3h, k4h: klines4h })
     const rocket = calcRocketRegime({ k1m: klines1m, k5m: klines5m, k30m: klines30m, k1h: klines1h, k3h: klines3h, k4h: klines4h, k8h: k8hData, k1d: klines1d })
@@ -952,9 +950,7 @@ function Dashboard() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                     {[...watchlistData].sort((a, b) => {
                       if (watchSort === 'score') {
-                        const sa = a.signal ? ((a.signal.candleGreen === true ? 2.5 : a.signal.candleGreen === false ? -2.5 : 0) + (a.signal.htfCandleGreen === true ? 2.5 : a.signal.htfCandleGreen === false ? -2.5 : 0) + ((a.signal.rsiMod ?? 50) > 60 ? -2.5 : 2.5) + (a.signal.priceAction && a.signal.priceAction.above && a.signal.candleGreen === true && a.signal.priceAction.durationMs / 60000 >= 15 ? 2.5 : a.signal.priceAction && !a.signal.priceAction.above && a.signal.candleGreen === false && a.signal.priceAction.durationMs / 60000 >= 15 ? -2.5 : 0)) : 0
-                        const sb = b.signal ? ((b.signal.candleGreen === true ? 2.5 : b.signal.candleGreen === false ? -2.5 : 0) + (b.signal.htfCandleGreen === true ? 2.5 : b.signal.htfCandleGreen === false ? -2.5 : 0) + ((b.signal.rsiMod ?? 50) > 60 ? -2.5 : 2.5) + (b.signal.priceAction && b.signal.priceAction.above && b.signal.candleGreen === true && b.signal.priceAction.durationMs / 60000 >= 15 ? 2.5 : b.signal.priceAction && !b.signal.priceAction.above && b.signal.candleGreen === false && b.signal.priceAction.durationMs / 60000 >= 15 ? -2.5 : 0)) : 0
-                        return sb - sa
+                        return calculateOverallScore(b.signal).score - calculateOverallScore(a.signal).score
                       }
                       if (watchSort === 'change') return (b.ticker?.change24h ?? 0) - (a.ticker?.change24h ?? 0)
                       if (watchSort === 'name') return (a.ticker?.symbol ?? '').localeCompare(b.ticker?.symbol ?? '')

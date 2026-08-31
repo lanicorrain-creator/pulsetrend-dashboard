@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { calculateOverallScore } from '../src/services/overallScore.js'
-import { calcEma200, calcSignals } from '../src/services/signals.js'
+import { calcCurrentTrendEmas, calcEma200, calcSignals } from '../src/services/signals.js'
 
 const MINUTE = 60_000
 
@@ -81,6 +81,13 @@ test('a 1,000-candle EMA warm-up matches the coin card where 260 candles can dis
   }
 
   assert.equal(currentTrend(260), true, 'short warm-up reproduces the incorrect mismatch')
-  assert.equal(currentTrend(1000), false, 'scanner warm-up agrees with the long-history card')
-  assert.equal(currentTrend(2880), false)
+  assert.equal(currentTrend(1000), false, 'scanner warm-up resolves the mismatch')
+
+  const cardTrend = calcSignals(
+    fiveMinute,
+    '5',
+    null,
+    calcCurrentTrendEmas(oneMinute, fiveMinute),
+  ).candleGreen
+  assert.equal(cardTrend, false, 'the shared coin-card calculation uses the same warm-up')
 })

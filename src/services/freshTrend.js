@@ -1,6 +1,6 @@
 import { getAllLinearTickers, getKlines } from './bybit'
 import {
-  calcEma200,
+  calcCurrentTrendEmas,
   calcPriceActionDuration,
   calcRocketRegime,
   calcSignals,
@@ -82,16 +82,20 @@ async function inspectTicker(ticker) {
 }
 
 async function buildCoinCardData(candidate) {
-  const { ticker, k1m, k5m, trendDurationMs } = candidate
-  const [k3m, k15m, k30m, k1h, k3h, k4h, k1d] = await Promise.all([
+  const { ticker } = candidate
+  const [k1m, k5m, k3m, k15m, k30m, k1h, k3h, k4h, k1d] = await Promise.all([
+    getScanKlines(ticker.symbol, '1', 1000),
+    getScanKlines(ticker.symbol, '5', 1000),
     getScanKlines(ticker.symbol, '3', 260),
     getScanKlines(ticker.symbol, '15', 500),
     getScanKlines(ticker.symbol, '30', 260),
-    getScanKlines(ticker.symbol, '60', 260),
+    getScanKlines(ticker.symbol, '60', 1000),
     getScanKlines(ticker.symbol, '180', 200),
     getScanKlines(ticker.symbol, '240', 200),
     getScanKlines(ticker.symbol, 'D', 200),
   ])
+
+  const trendDurationMs = calcTrendDuration(k1m, k5m)
 
   // Bybit does not expose an 8-hour interval, so derive it from documented 4h candles.
   const k8h = synthesizeEightHour(k4h)
@@ -103,10 +107,7 @@ async function buildCoinCardData(candidate) {
     v480: calcVwap(k8h),
     v1440: calcVwap(k1d),
   }
-  const crossEmas = {
-    ema200_1m: calcEma200(k1m),
-    ema200_5m: calcEma200(k5m),
-  }
+  const crossEmas = calcCurrentTrendEmas(k1m, k5m)
   const signal1h = calcSignals(k1h, '60', htfVwaps)
   const signal = calcSignals(
     k5m,

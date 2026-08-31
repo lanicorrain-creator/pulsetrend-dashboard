@@ -1,7 +1,7 @@
 import { useState, useCallback } from 'react'
 import { Search, X, TrendingUp, TrendingDown } from 'lucide-react'
 import { searchFutures, getKlines, getTicker } from '../services/bybit'
-import { calcSignals, calcVwap, calcEma200, calcTrendDuration, calcPriceActionDuration } from '../services/signals'
+import { calcSignals, calcVwap, calcCurrentTrendEmas, calcTrendDuration, calcPriceActionDuration } from '../services/signals'
 import { T as Translations } from '../i18n'
 
 const TF_BASE = '5'
@@ -19,19 +19,6 @@ function fmtDuration(ms) {
   if (h > 0) return `${h}h ${m}m`
   return `${m}m`
 }
-
-function trendStatusMessage(ms, isGreen, t) {
-  if (ms == null) return null
-  const totalMin = ms / 60000
-  const totalHrs = totalMin / 60
-  const accent = isGreen ? '#05a70a' : '#ff0000'
-  const accentBg = isGreen ? '#05a70a18' : '#ff000018'
-  if (totalHrs > 14) return { text: t.trendReversal, color: '#ff9800', bg: '#ff980018' }
-  if (totalHrs >= 1 && totalHrs <= 4) return { text: t.trendStrong, color: accent, bg: accentBg }
-  if (totalMin >= 5 && totalHrs < 1) return { text: t.trendFresh, color: accent, bg: accentBg }
-  return null
-}
-
 
 function Pill({ label, color }) {
   return (
@@ -87,10 +74,7 @@ export default function SearchPanel({ t: tProp }) {
         v480:  calcVwap(klines8h),
         v1440: calcVwap(klines1d),
       }
-      const crossEmas = {
-        ema200_1m: calcEma200(klines1m),
-        ema200_5m: calcEma200(klines5m),
-      }
+      const crossEmas = calcCurrentTrendEmas(klines1m, klines5m)
       const sig   = calcSignals(klines5m, TF_BASE, htfVwaps, crossEmas, { k30m: klines30m, k1h: klines1h, k3h: klines3h, k4h: klines4h })
       const sig1h = calcSignals(klines1h, TF_HTF,  htfVwaps)
       if (sig) {
@@ -180,7 +164,6 @@ export default function SearchPanel({ t: tProp }) {
         const obBg        = '#ffffff08'
         const trendMs     = sig?.trendDurationMs
         const trendDur    = fmtDuration(trendMs)
-        const trendStatus = trendStatusMessage(trendMs, cGreen === true, t)
         const pa = sig?.priceAction
         const paMin = pa ? pa.durationMs / 60000 : 0
         const paBullish = pa && pa.above && cGreen === true && paMin >= 15

@@ -1,5 +1,5 @@
 import { getAllLinearTickers, getKlines } from './bybit'
-import { calcEma200, calcPriceActionDuration, calcSignals, calcTrendDuration } from './signals'
+import { calcCurrentTrendEmas, calcPriceActionDuration, calcSignals, calcTrendDuration } from './signals'
 import { calculateOverallScore, isDirectionalOverallScore } from './overallScore'
 
 // EMA-200 needs substantially more than 260 bars to converge. One full Bybit
@@ -57,10 +57,7 @@ async function scoreTicker(ticker) {
     getScanKlines(ticker.symbol, '60', SCAN_CANDLE_LIMIT),
   ])
 
-  const crossEmas = {
-    ema200_1m: calcEma200(k1m),
-    ema200_5m: calcEma200(k5m),
-  }
+  const crossEmas = calcCurrentTrendEmas(k1m, k5m)
   const signal = calcSignals(k5m, '5', null, crossEmas)
   const hourlySignal = calcSignals(k1h, '60')
   if (!signal || !hourlySignal) throw new Error(`Unable to calculate score for ${ticker.symbol}`)

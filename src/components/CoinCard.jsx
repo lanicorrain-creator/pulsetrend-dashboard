@@ -335,7 +335,7 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
               className="text-xs font-bold px-2 py-0.5 rounded-lg"
               style={{ color: scoreColor, backgroundColor: scoreColor + '22' }}
             >
-              {scoreLabel}
+              {scoreFinal.toFixed(1)} · {scoreLabel}
             </span>
             <div className="relative">
               <button
