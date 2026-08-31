@@ -377,7 +377,6 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
 // TEST — Kite + Golden Goose Combo backtester
 // ─────────────────────────────────────────────────────────────────────────────
 function TestStatsPanel({ symbol, klines, onClose, onAddToHitrunBot, t }) {
-  const [simMode, setSimMode]             = useState('compound')
   const [tradeLeverage, setTradeLeverage] = useState(1)
   const [tradeAmount, setTradeAmount]     = useState('')
   const [showTradeConfig, setShowTradeConfig] = useState(false)
@@ -424,16 +423,9 @@ function TestStatsPanel({ symbol, klines, onClose, onAddToHitrunBot, t }) {
       <div className="px-3 py-2.5 border-b border-[#1a1a1a]">
         <div className="flex items-center justify-between mb-2">
           <div className="flex items-center gap-2">
-            <div className="flex items-center gap-0.5 bg-[#111] border border-[#222] rounded-md p-0.5">
-              <button onClick={() => setSimMode('compound')}
-                className={`px-2 py-0.5 rounded text-[9px] font-bold transition-colors ${simMode === 'compound' ? 'bg-[#1a1a1a] text-[#3b82f6]' : 'text-[#444] hover:text-[#666]'}`}>
-                {t.novaCompound}
-              </button>
-              <button onClick={() => setSimMode('fixed')}
-                className={`px-2 py-0.5 rounded text-[9px] font-bold transition-colors ${simMode === 'fixed' ? 'bg-[#1a1a1a] text-[#3b82f6]' : 'text-[#444] hover:text-[#666]'}`}>
-                {t.novaFixed}
-              </button>
-            </div>
+            <span className="px-2 py-1 rounded-md bg-[#111] border border-[#222] text-[9px] font-bold text-[#3b82f6]">
+              {t.novaFixed}
+            </span>
             <span className="text-[#444] text-[9px] font-bold">{tradeLeverage}x</span>
           </div>
           <button onClick={() => setShowTradeConfig(v => !v)}
