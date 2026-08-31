@@ -3,6 +3,7 @@
 // Authenticated endpoints (trading) use HMAC-SHA256 signing via the user's API key.
 
 import { hmacSha256Hex } from './hmac'
+import { getCryptoLinearSymbols } from './bybitUniverse'
 
 const BASE = 'https://api.bybit.com'
 
@@ -195,6 +196,58 @@ const MARKET_CAP_ORDER = [
   'HBARUSDT', 'TONUSDT', 'BCHUSDT', 'UNIUSDT', 'NEARUSDT',
 ]
 
+const INSTRUMENT_CACHE_MS = 10 * 60 * 1000
+let cryptoSymbolsCache = null
+let cryptoSymbolsCachedAt = 0
+let cryptoSymbolsRequest = null
+
+async function fetchCryptoLinearSymbols() {
+  const instruments = []
+  let cursor = ''
+
+  do {
+    const result = await get('/v5/market/instruments-info', {
+      category: 'linear',
+      status: 'Trading',
+      limit: 1000,
+      ...(cursor ? { cursor } : {}),
+    })
+    instruments.push(...(result.list || []))
+    cursor = result.nextPageCursor || ''
+  } while (cursor)
+
+  return getCryptoLinearSymbols(instruments)
+}
+
+async function getCachedCryptoLinearSymbols() {
+  if (cryptoSymbolsCache && Date.now() - cryptoSymbolsCachedAt < INSTRUMENT_CACHE_MS) {
+    return cryptoSymbolsCache
+  }
+
+  if (!cryptoSymbolsRequest) {
+    cryptoSymbolsRequest = fetchCryptoLinearSymbols()
+      .then(symbols => {
+        cryptoSymbolsCache = symbols
+        cryptoSymbolsCachedAt = Date.now()
+        return symbols
+      })
+      .finally(() => { cryptoSymbolsRequest = null })
+  }
+
+  return cryptoSymbolsRequest
+}
+
+async function getCryptoLinearTickerList() {
+  const [result, cryptoSymbols] = await Promise.all([
+    get('/v5/market/tickers', { category: 'linear' }),
+    getCachedCryptoLinearSymbols(),
+  ])
+
+  return (result.list || []).filter(ticker => (
+    cryptoSymbols.has(ticker.symbol) && parseFloat(ticker.lastPrice) > 0
+  ))
+}
+
 function normalizeLinearTicker(ticker) {
   return {
     symbol:       ticker.symbol,
@@ -209,21 +262,21 @@ function normalizeLinearTicker(ticker) {
   }
 }
 
-/** Get every active-looking USDT linear ticker returned by Bybit. */
+/**
+ * Get active crypto-only USDT linear perpetuals. Bybit TradFi products such as
+ * stocks, commodities, gold, forex, and ETFs are excluded using instrument metadata.
+ */
 export async function getAllLinearTickers() {
-  const result = await get('/v5/market/tickers', { category: 'linear' })
-  return (result.list || [])
-    .filter(ticker => ticker.symbol.endsWith('USDT') && parseFloat(ticker.lastPrice) > 0)
+  const tickers = await getCryptoLinearTickerList()
+  return tickers
     .sort((a, b) => parseFloat(b.turnover24h || 0) - parseFloat(a.turnover24h || 0))
     .map(normalizeLinearTicker)
 }
 
-/** Get top linear perpetual tickers sorted by market cap */
+/** Get top crypto linear perpetual tickers sorted by market cap */
 export async function getTopCoins(limit = 10) {
-  const result = await get('/v5/market/tickers', { category: 'linear' })
-  const tickers = result.list || []
-
-  const tickerMap = new Map(tickers.filter(t => t.symbol.endsWith('USDT')).map(t => [t.symbol, t]))
+  const tickers = await getCryptoLinearTickerList()
+  const tickerMap = new Map(tickers.map(t => [t.symbol, t]))
 
   // Pick coins in market cap order, then fill remaining slots by open interest
   const sorted = []
@@ -255,13 +308,11 @@ export async function getTopCoins(limit = 10) {
   }))
 }
 
-/** Get top linear perpetual tickers sorted by 24h volume */
+/** Get top crypto linear perpetual tickers sorted by 24h volume */
 export async function getTopCoinsByVolume(limit = 10) {
-  const result = await get('/v5/market/tickers', { category: 'linear' })
-  const tickers = result.list || []
+  const tickers = await getCryptoLinearTickerList()
 
   const sorted = tickers
-    .filter(t => t.symbol.endsWith('USDT'))
     .sort((a, b) => parseFloat(b.turnover24h || 0) - parseFloat(a.turnover24h || 0))
     .slice(0, limit)
 
@@ -278,13 +329,11 @@ export async function getTopCoinsByVolume(limit = 10) {
   }))
 }
 
-/** Get top linear perpetual tickers sorted by biggest 24h gain */
+/** Get crypto linear perpetual tickers with the biggest 24h gains */
 export async function getBiggestGainers(limit = 10) {
-  const result = await get('/v5/market/tickers', { category: 'linear' })
-  const tickers = result.list || []
+  const tickers = await getCryptoLinearTickerList()
 
   const sorted = tickers
-    .filter(t => t.symbol.endsWith('USDT'))
     .sort((a, b) => parseFloat(b.price24hPcnt || 0) - parseFloat(a.price24hPcnt || 0))
     .slice(0, limit)
 
@@ -301,13 +350,11 @@ export async function getBiggestGainers(limit = 10) {
   }))
 }
 
-/** Get top linear perpetual tickers sorted by biggest 24h loss */
+/** Get crypto linear perpetual tickers with the biggest 24h losses */
 export async function getBiggestLosers(limit = 10) {
-  const result = await get('/v5/market/tickers', { category: 'linear' })
-  const tickers = result.list || []
+  const tickers = await getCryptoLinearTickerList()
 
   const sorted = tickers
-    .filter(t => t.symbol.endsWith('USDT'))
     .sort((a, b) => parseFloat(a.price24hPcnt || 0) - parseFloat(b.price24hPcnt || 0))
     .slice(0, limit)
 
@@ -324,12 +371,10 @@ export async function getBiggestLosers(limit = 10) {
   }))
 }
 
-/** Get top N futures tickers sorted by open interest (for broad market scanning) */
+/** Get top N crypto futures tickers sorted by open interest. */
 export async function getTopFuturesByOI(limit = 50) {
-  const result = await get('/v5/market/tickers', { category: 'linear' })
-  const tickers = result.list || []
+  const tickers = await getCryptoLinearTickerList()
   return tickers
-    .filter(t => t.symbol.endsWith('USDT'))
     .sort((a, b) => parseFloat(b.openInterestValue || 0) - parseFloat(a.openInterestValue || 0))
     .slice(0, limit)
     .map(t => ({
@@ -345,10 +390,9 @@ export async function getTopFuturesByOI(limit = 50) {
     }))
 }
 
-/** Search futures/derivatives pairs */
+/** Search crypto futures/derivatives pairs. */
 export async function searchFutures(query = '') {
-  const result = await get('/v5/market/tickers', { category: 'linear' })
-  const tickers = result.list || []
+  const tickers = await getCryptoLinearTickerList()
   const q = query.toUpperCase()
   return tickers
     .filter(t => t.symbol.includes(q))

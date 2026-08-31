@@ -11,6 +11,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:electron": "ELECTRON=true vite build",
+    "test": "node --test tests/*.test.js",
     "lint": "eslint .",
     "preview": "vite preview",
     "electron:dev": "concurrently \"npm run dev\" \"wait-on http://localhost:5173 && electron .\"",

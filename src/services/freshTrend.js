@@ -139,7 +139,7 @@ async function buildCoinCardData(candidate) {
 }
 
 /**
- * Scan every Bybit USDT linear ticker and fully hydrate only sub-15-minute matches.
+ * Scan every eligible Bybit crypto USDT perpetual and fully hydrate only sub-15-minute matches.
  * Failed symbols are counted and excluded; they are never interpreted as matches.
  */
 export async function scanFreshTrends(onProgress) {

@@ -225,7 +225,7 @@ export async function scanMarketSnapshot(onProgress, isCancelled, options = {}) 
 }
 
 /**
- * Scan every Bybit USDT linear ticker and return only bullish/bearish overall
+ * Scan every eligible Bybit crypto USDT perpetual and return only bullish/bearish overall
  * scores. Neutral pairs and all candle arrays are discarded.
  */
 export async function scanOverallScores(onProgress, isCancelled) {
