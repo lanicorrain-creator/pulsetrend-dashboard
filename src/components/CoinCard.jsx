@@ -289,7 +289,7 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
             className="inline-block px-2 py-0.5 rounded-md text-[11px] font-bold"
             style={{ color: obColor, backgroundColor: obBg }}
           >
-            {sig ? (scoreStatus === 'overbought' ? t.overbought : scoreStatus === 'oversold' ? t.oversold : t.neutralLabel) : '—'}
+            {sig ? (scoreStatus === 'overbought' ? t.overbought : scoreStatus === 'oversold' ? t.oversold : '-') : '—'}
           </span>
         </div>
       </div>
