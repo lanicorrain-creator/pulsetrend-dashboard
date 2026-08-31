@@ -4,10 +4,14 @@ import {
   Activity,
   AlertTriangle,
   BarChart3,
+  Bot,
   Clock3,
+  Eye,
+  LineChart,
   Newspaper,
   RefreshCw,
   Sparkles,
+  Star,
   TrendingDown,
   TrendingUp,
   X,
@@ -16,6 +20,16 @@ import { getFearAndGreed } from '../services/fearGreed'
 import { getPulseNewsWatchlist, isPulseNewsCandidate } from '../services/pulseNews'
 import { scanMarketSnapshot } from '../services/scoreScan'
 import { getRandomTradingQuote } from '../services/tradingQuotes'
+import {
+  comparePulseSnapshots,
+  getHeatmapRows,
+  getMarketBreadth,
+  getPulseWatchReasonKeys,
+  hasFearGreedConflict,
+  summarizePulseSnapshot,
+} from '../services/pulseNewsInsights'
+import CoinCard from './CoinCard'
+import TradingViewChart from './TradingViewChart'
 
 function pairName(row) {
   return row?.ticker?.symbol?.replace('USDT', '') || '—'
@@ -31,6 +45,28 @@ function formatAge(ms) {
   if (!Number.isFinite(ms)) return '—'
   const minutes = Math.max(0, Math.floor(ms / 60_000))
   return minutes < 1 ? '<1m' : `${minutes}m`
+}
+
+function formatDelta(value, suffix = '') {
+  return `${value > 0 ? '+' : ''}${value}${suffix}`
+}
+
+const PREVIOUS_SNAPSHOT_KEY = 'pulse_news_last_snapshot'
+
+function readPreviousSnapshot() {
+  try {
+    return JSON.parse(localStorage.getItem(PREVIOUS_SNAPSHOT_KEY) || 'null')
+  } catch {
+    return null
+  }
+}
+
+function storeSnapshot(snapshot) {
+  try {
+    localStorage.setItem(PREVIOUS_SNAPSHOT_KEY, JSON.stringify(summarizePulseSnapshot(snapshot)))
+  } catch {
+    // PulseNews remains usable when browser storage is unavailable.
+  }
 }
 
 function containsScoreLanguage(text) {
@@ -259,11 +295,25 @@ MEASURED FACTS:
 ${JSON.stringify(facts, null, 2)}`
 }
 
-export default function MarketPulse({ t, lang = 'en' }) {
+export default function MarketPulse({
+  t,
+  lang = 'en',
+  onLoadPair,
+  onAddToWatchlist,
+  watchlist = [],
+  onAddToHitrunBot,
+  novaPairs = [],
+}) {
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [progress, setProgress] = useState(null)
   const [snapshot, setSnapshot] = useState(null)
+  const [previousSnapshot, setPreviousSnapshot] = useState(null)
+  const [selectedRow, setSelectedRow] = useState(null)
+  const [chartSymbol, setChartSymbol] = useState(null)
+  const [pairCardData, setPairCardData] = useState(null)
+  const [pairCardLoading, setPairCardLoading] = useState(false)
+  const [pairCardError, setPairCardError] = useState('')
   const [briefing, setBriefing] = useState('')
   const [usedFallback, setUsedFallback] = useState(false)
   const [error, setError] = useState('')
@@ -330,7 +380,14 @@ export default function MarketPulse({ t, lang = 'en' }) {
       ])
       if (!marketSnapshot || requestIdRef.current !== requestId) return
       const completeSnapshot = { ...marketSnapshot, fearGreed }
+      const priorSnapshot = snapshot
+        ? summarizePulseSnapshot(snapshot)
+        : readPreviousSnapshot()
+      setPreviousSnapshot(
+        priorSnapshot?.generatedAt !== completeSnapshot.generatedAt ? priorSnapshot : null,
+      )
       setSnapshot(completeSnapshot)
+      storeSnapshot(completeSnapshot)
       await generateBriefing(completeSnapshot, requestId)
     } catch (scanError) {
       if (requestIdRef.current !== requestId) return
@@ -338,7 +395,22 @@ export default function MarketPulse({ t, lang = 'en' }) {
     } finally {
       if (requestIdRef.current === requestId) setLoading(false)
     }
-  }, [generateBriefing, t])
+  }, [generateBriefing, snapshot, t])
+
+  const handleOpenPairCard = async (row) => {
+    if (!onLoadPair || !row?.ticker?.symbol) return
+    setPairCardLoading(true)
+    setPairCardError('')
+    setPairCardData(null)
+    try {
+      const data = await onLoadPair(row.ticker.symbol)
+      setPairCardData(data)
+    } catch (pairError) {
+      setPairCardError(pairError?.message || t.marketPulsePairLoadFailed)
+    } finally {
+      setPairCardLoading(false)
+    }
+  }
 
   const handleOpen = () => {
     setOpen(true)
@@ -355,6 +427,14 @@ export default function MarketPulse({ t, lang = 'en' }) {
   const reportBullishRows = snapshot?.bullishRows.filter(isPulseNewsCandidate) || []
   const reportBearishRows = snapshot?.bearishRows.filter(isPulseNewsCandidate) || []
   const reportFreshRows = snapshot?.freshRows.filter(isPulseNewsCandidate) || []
+  const comparison = comparePulseSnapshots(snapshot, previousSnapshot)
+  const breadth = getMarketBreadth(snapshot)
+  const watchRows = snapshot ? getPulseNewsWatchlist(reportBullishRows) : []
+  const heatmapRows = snapshot ? getHeatmapRows(snapshot) : []
+  const fearGreedConflict = hasFearGreedConflict(snapshot)
+  const selectedSymbol = selectedRow?.ticker?.symbol
+  const selectedOnWatchlist = selectedSymbol ? watchlist.includes(selectedSymbol) : false
+  const selectedInNova = selectedSymbol ? novaPairs.some(pair => pair.symbol === selectedSymbol) : false
 
   return (
     <>
@@ -485,6 +565,19 @@ export default function MarketPulse({ t, lang = 'en' }) {
                     </div>
                   </div>
 
+                  {fearGreedConflict && (
+                    <div className="flex items-start gap-3 rounded-xl border border-[#f59e0b44] bg-[#f59e0b0a] px-4 py-3">
+                      <AlertTriangle size={16} className="mt-0.5 shrink-0 text-[#f59e0b]" />
+                      <div>
+                        <p className="text-[11px] font-black text-[#e7a72f]">{t.marketPulseConflictTitle}</p>
+                        <p className="mt-0.5 text-[10px] leading-relaxed text-[#8b754e]">{t.marketPulseConflictDescription}</p>
+                      </div>
+                    </div>
+                  )}
+
+                  <SinceLastUpdate comparison={comparison} t={t} dateLocale={dateLocale} />
+                  <BreadthPanel breadth={breadth} t={t} />
+
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     <Metric icon={<BarChart3 size={13} />} label={t.marketPulseCoverage} value={`${snapshot.successfulPairs}/${snapshot.totalPairs}`} color="#aaa" />
                     <Metric icon={<TrendingUp size={13} />} label={t.marketPulseBullishPairs} value={snapshot.bullishRows.length} color="var(--green)" />
@@ -507,10 +600,14 @@ export default function MarketPulse({ t, lang = 'en' }) {
                     {usedFallback && <p className="mt-3 text-[9px] text-[#444]">{t.marketPulseLocalVersion}</p>}
                   </article>
 
+                  <WorthWatching rows={watchRows} t={t} onSelect={setSelectedRow} />
+
                   <div className="grid gap-3 md:grid-cols-2">
-                    <LeaderList title={t.marketPulseStrongestBulls} rows={reportBullishRows.slice(0, 5)} emptyLabel={t.marketPulseNoEligibleStandouts} bullish />
-                    <LeaderList title={t.marketPulseStrongestBears} rows={reportBearishRows.slice(0, 5)} emptyLabel={t.marketPulseNoEligibleStandouts} />
+                    <LeaderList title={t.marketPulseStrongestBulls} rows={reportBullishRows.slice(0, 5)} emptyLabel={t.marketPulseNoEligibleStandouts} bullish onSelect={setSelectedRow} />
+                    <LeaderList title={t.marketPulseStrongestBears} rows={reportBearishRows.slice(0, 5)} emptyLabel={t.marketPulseNoEligibleStandouts} onSelect={setSelectedRow} />
                   </div>
+
+                  <MarketHeatmap rows={heatmapRows} t={t} onSelect={setSelectedRow} />
 
                   <div className="rounded-2xl border border-[#222] bg-[#0e0e0e] p-4">
                     <div className="mb-3">
@@ -521,11 +618,16 @@ export default function MarketPulse({ t, lang = 'en' }) {
                         {reportFreshRows.slice(0, 12).map(row => {
                           const bullish = row.signal.candleGreen === true
                           return (
-                            <span key={row.ticker.symbol} className="inline-flex items-center gap-1.5 rounded-lg border border-[#222] bg-[#141414] px-2.5 py-1.5 text-[10px]">
+                            <button
+                              type="button"
+                              key={row.ticker.symbol}
+                              onClick={() => setSelectedRow(row)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-[#222] bg-[#141414] px-2.5 py-1.5 text-[10px] transition-colors hover:border-[#444] hover:bg-[#181818]"
+                            >
                               {bullish ? <TrendingUp size={11} className="text-[var(--green)]" /> : <TrendingDown size={11} className="text-[var(--red)]" />}
                               <strong className="text-white">{pairName(row)}</strong>
                               <span className="text-[#555]">{formatAge(row.trendDurationMs)}</span>
-                            </span>
+                            </button>
                           )
                         })}
                       </div>
@@ -542,8 +644,34 @@ export default function MarketPulse({ t, lang = 'en' }) {
               )}
             </div>
           </section>
+
+          {selectedRow && (
+            <PairActions
+              row={selectedRow}
+              t={t}
+              loading={pairCardLoading}
+              error={pairCardError}
+              cardData={pairCardData}
+              onClose={() => {
+                setSelectedRow(null)
+                setPairCardData(null)
+                setPairCardError('')
+              }}
+              onOpenCard={() => handleOpenPairCard(selectedRow)}
+              onOpenChart={() => setChartSymbol(selectedSymbol)}
+              onAddWatchlist={() => onAddToWatchlist?.(selectedSymbol)}
+              onAddNova={() => onAddToHitrunBot?.(selectedSymbol, '15', '15m')}
+              onAddToHitrunBot={onAddToHitrunBot}
+              onWatchlist={selectedOnWatchlist}
+              inNova={selectedInNova}
+            />
+          )}
         </div>,
         document.body,
+      )}
+
+      {chartSymbol && (
+        <TradingViewChart symbol={chartSymbol} onClose={() => setChartSymbol(null)} t={t} />
       )}
     </>
   )
@@ -558,7 +686,260 @@ function Metric({ icon, label, value, color }) {
   )
 }
 
-function LeaderList({ title, rows, emptyLabel, bullish = false }) {
+function SinceLastUpdate({ comparison, t, dateLocale }) {
+  return (
+    <section className="rounded-2xl border border-[#222] bg-[#0e0e0e] p-4">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <p className="text-[10px] font-black uppercase tracking-[0.16em] text-[#777]">{t.marketPulseSinceLastUpdate}</p>
+        {comparison && (
+          <span className="text-[9px] text-[#444]">
+            {new Date(comparison.previousGeneratedAt).toLocaleString(dateLocale, { dateStyle: 'short', timeStyle: 'short' })}
+          </span>
+        )}
+      </div>
+
+      {!comparison ? (
+        <p className="text-xs text-[#555]">{t.marketPulseNoPreviousUpdate}</p>
+      ) : (
+        <div className="space-y-3">
+          <p className="text-xs text-[#aaa]">
+            {comparison.biasChanged
+              ? t.marketPulseDirectionChanged(
+                  t.marketPulseBiasLabels[comparison.previousBias],
+                  t.marketPulseBiasLabels[comparison.currentBias],
+                )
+              : t.marketPulseDirectionUnchanged(t.marketPulseBiasLabels[comparison.currentBias])}
+          </p>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <ChangeMetric label={t.marketPulseBullishChange} value={comparison.bullishDelta} />
+            <ChangeMetric label={t.marketPulseBearishChange} value={comparison.bearishDelta} inverse />
+            <ChangeMetric label={t.marketPulseAdvancingChange} value={comparison.advancingDelta} />
+            <ChangeMetric label={t.marketPulseTurnoverChange} value={comparison.turnoverShareDelta} suffix=" pp" />
+          </div>
+          <p className="text-[10px] text-[#555]">
+            {comparison.newFreshSymbols.length
+              ? t.marketPulseNewFreshPairs(comparison.newFreshSymbols.slice(0, 8).map(symbol => symbol.replace('USDT', '')).join(', '))
+              : t.marketPulseNoNewFreshPairs}
+          </p>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function ChangeMetric({ label, value, suffix = '', inverse = false }) {
+  const positive = inverse ? value < 0 : value > 0
+  const negative = inverse ? value > 0 : value < 0
+  const color = positive ? 'var(--green)' : negative ? 'var(--red)' : '#777'
+  return (
+    <div className="rounded-xl border border-[#202020] bg-[#111] p-2.5">
+      <p className="text-[8px] font-bold uppercase tracking-wide text-[#444]">{label}</p>
+      <p className="mt-1 text-sm font-black" style={{ color }}>{formatDelta(value, suffix)}</p>
+    </div>
+  )
+}
+
+function BreadthPanel({ breadth, t }) {
+  const priceParts = [
+    { label: t.marketPulseAdvancing, count: breadth.advancing, pct: breadth.advancingPct, color: 'var(--green)' },
+    { label: t.marketPulseDeclining, count: breadth.declining, pct: breadth.decliningPct, color: 'var(--red)' },
+    { label: t.marketPulseUnchanged, count: breadth.flat, pct: breadth.flatPct, color: '#666' },
+  ]
+  const technicalParts = [
+    { label: t.bullish, count: breadth.bullish, pct: breadth.bullishPct, color: 'var(--green)' },
+    { label: t.bearish, count: breadth.bearish, pct: breadth.bearishPct, color: 'var(--red)' },
+    { label: t.neutralLabel, count: breadth.neutral, pct: breadth.neutralPct, color: 'var(--amber)' },
+  ]
+
+  return (
+    <section className="rounded-2xl border border-[#222] bg-[#0e0e0e] p-4">
+      <p className="mb-4 text-[10px] font-black uppercase tracking-[0.16em] text-[#777]">{t.marketPulseMarketBreadth}</p>
+      <div className="grid gap-4 md:grid-cols-2">
+        <BreadthGroup title={t.marketPulsePriceBreadth} parts={priceParts} />
+        <BreadthGroup title={t.marketPulseTechnicalBreadth} parts={technicalParts} />
+      </div>
+      <div className="mt-4 border-t border-[#1d1d1d] pt-3">
+        <div className="mb-1.5 flex justify-between text-[9px] text-[#555]">
+          <span>{t.marketPulseAdvancingTurnover}: {breadth.advancingTurnoverPct}%</span>
+          <span>{t.marketPulseDecliningTurnover}: {breadth.decliningTurnoverPct}%</span>
+        </div>
+        <div className="flex h-2 overflow-hidden rounded-full bg-[#161616]">
+          <span className="h-full bg-[var(--green)]" style={{ width: `${breadth.advancingTurnoverPct}%` }} />
+          <span className="h-full bg-[var(--red)]" style={{ width: `${breadth.decliningTurnoverPct}%` }} />
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function BreadthGroup({ title, parts }) {
+  return (
+    <div>
+      <p className="mb-2 text-[9px] font-bold uppercase tracking-wide text-[#555]">{title}</p>
+      <div className="mb-2 flex h-2 overflow-hidden rounded-full bg-[#161616]">
+        {parts.map(part => (
+          <span key={part.label} className="h-full" style={{ width: `${part.pct}%`, backgroundColor: part.color }} />
+        ))}
+      </div>
+      <div className="grid grid-cols-3 gap-1.5">
+        {parts.map(part => (
+          <div key={part.label} className="rounded-lg border border-[#1e1e1e] bg-[#111] px-2 py-1.5">
+            <p className="truncate text-[8px] text-[#555]">{part.label}</p>
+            <p className="text-[11px] font-black" style={{ color: part.color }}>{part.pct}% <span className="text-[8px] font-normal text-[#444]">({part.count})</span></p>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function WorthWatching({ rows, t, onSelect }) {
+  return (
+    <section className="rounded-2xl border border-[#f59e0b22] bg-[#f59e0b06] p-4">
+      <div className="mb-3 flex items-center gap-2">
+        <Eye size={13} className="text-[#d99a2b]" />
+        <p className="text-[10px] font-black uppercase tracking-[0.16em] text-[#9b742f]">{t.marketPulseWhyWatch}</p>
+      </div>
+      {rows.length ? (
+        <div className="grid gap-2 sm:grid-cols-2">
+          {rows.slice(0, 6).map(row => (
+            <button
+              type="button"
+              key={row.ticker.symbol}
+              onClick={() => onSelect(row)}
+              className="rounded-xl border border-[#29251d] bg-[#111] p-3 text-left transition-colors hover:border-[#f59e0b55] hover:bg-[#15130f]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <strong className="text-xs text-white">{pairName(row)}</strong>
+                <span className={row.ticker.change24h >= 0 ? 'text-[10px] text-[var(--green)]' : 'text-[10px] text-[var(--red)]'}>
+                  {formatPercent(row.ticker.change24h)}
+                </span>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1">
+                {getPulseWatchReasonKeys(row).map(reason => (
+                  <span key={reason} className="rounded-md bg-[#f59e0b0d] px-1.5 py-1 text-[8px] font-semibold text-[#9a783c]">
+                    {t.marketPulseWatchReasons[reason]}
+                  </span>
+                ))}
+              </div>
+            </button>
+          ))}
+        </div>
+      ) : <p className="text-xs text-[#555]">{t.marketPulseWorthWatchingNone}</p>}
+    </section>
+  )
+}
+
+function MarketHeatmap({ rows, t, onSelect }) {
+  const colors = {
+    bullish: { border: 'border-[#05a70a33]', bg: 'bg-[#05a70a12]', text: 'text-[var(--green)]' },
+    bearish: { border: 'border-[#ff000033]', bg: 'bg-[#ff000012]', text: 'text-[var(--red)]' },
+    neutral: { border: 'border-[#f59e0b33]', bg: 'bg-[#f59e0b0d]', text: 'text-[var(--amber)]' },
+  }
+
+  return (
+    <section className="rounded-2xl border border-[#222] bg-[#0e0e0e] p-4">
+      <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="text-[10px] font-black uppercase tracking-[0.16em] text-[#777]">{t.marketPulseHeatmap}</p>
+          <p className="mt-0.5 text-[9px] text-[#444]">{t.marketPulseHeatmapHint}</p>
+        </div>
+        <div className="flex gap-3 text-[8px] text-[#555]">
+          <HeatLegend color="bg-[var(--green)]" label={t.bullish} />
+          <HeatLegend color="bg-[var(--amber)]" label={t.neutralLabel} />
+          <HeatLegend color="bg-[var(--red)]" label={t.bearish} />
+        </div>
+      </div>
+      <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
+        {rows.map(row => {
+          const style = colors[row.scoreClassification] || colors.neutral
+          return (
+            <button
+              type="button"
+              key={row.ticker.symbol}
+              onClick={() => onSelect(row)}
+              title={`${row.ticker.symbol} ${formatPercent(row.ticker.change24h)}`}
+              className={`min-w-0 rounded-lg border px-2 py-2 text-left transition-all hover:brightness-125 ${style.border} ${style.bg}`}
+            >
+              <span className="block truncate text-[9px] font-black text-white">{pairName(row)}</span>
+              <span className={`block text-[8px] font-bold ${style.text}`}>{formatPercent(row.ticker.change24h)}</span>
+            </button>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
+function HeatLegend({ color, label }) {
+  return <span className="flex items-center gap-1"><span className={`h-1.5 w-1.5 rounded-full ${color}`} />{label}</span>
+}
+
+function PairActions({
+  row,
+  t,
+  loading,
+  error,
+  cardData,
+  onClose,
+  onOpenCard,
+  onOpenChart,
+  onAddWatchlist,
+  onAddNova,
+  onAddToHitrunBot,
+  onWatchlist,
+  inNova,
+}) {
+  return (
+    <div className="fixed inset-0 z-[10] flex items-center justify-center bg-black/80 p-3" onClick={event => { event.stopPropagation(); onClose() }}>
+      <div className="max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#303030] bg-[#0b0b0b] p-4 shadow-2xl" onClick={event => event.stopPropagation()}>
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <div>
+            <p className="text-[9px] font-black uppercase tracking-widest text-[#555]">{t.marketPulsePairActions}</p>
+            <p className="mt-1 text-lg font-black text-white">{row.ticker.symbol}</p>
+          </div>
+          <button type="button" onClick={onClose} className="rounded-lg border border-[#222] p-2 text-[#555] hover:text-white" title={t.close} aria-label={t.close}>
+            <X size={13} />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <PairActionButton icon={<Eye size={13} />} label={t.marketPulseOpenCard} onClick={onOpenCard} disabled={loading} />
+          <PairActionButton icon={<LineChart size={13} />} label={t.marketPulseOpenChart} onClick={onOpenChart} />
+          <PairActionButton icon={<Star size={13} />} label={onWatchlist ? t.marketPulseOnWatchlist : t.marketPulseAddWatchlist} onClick={onAddWatchlist} disabled={onWatchlist} />
+          <PairActionButton icon={<Bot size={13} />} label={inNova ? t.marketPulseInNova : t.marketPulseAddNova} onClick={onAddNova} disabled={inNova} />
+        </div>
+
+        {loading && (
+          <div className="mt-4 flex items-center justify-center gap-2 rounded-xl border border-[#222] py-8 text-xs text-[#666]">
+            <RefreshCw size={13} className="spin text-[#f59e0b]" /> {t.marketPulseLoadingCard}
+          </div>
+        )}
+        {error && <p className="mt-4 rounded-xl border border-[#ff444433] bg-[#ff00000a] p-3 text-xs text-[#ff7777]">{error}</p>}
+        {cardData && (
+          <div className="mx-auto mt-4 max-w-md">
+            <CoinCard data={cardData} rank={null} onAddToHitrunBot={onAddToHitrunBot} t={t} />
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function PairActionButton({ icon, label, onClick, disabled = false }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className="flex items-center justify-center gap-1.5 rounded-xl border border-[#262626] bg-[#111] px-2 py-2.5 text-[9px] font-bold text-[#aaa] transition-colors hover:border-[#444] hover:text-white disabled:cursor-default disabled:opacity-40"
+    >
+      {icon}{label}
+    </button>
+  )
+}
+
+function LeaderList({ title, rows, emptyLabel, bullish = false, onSelect }) {
   const color = bullish ? 'var(--green)' : 'var(--red)'
   return (
     <div className="rounded-2xl border border-[#222] bg-[#0e0e0e] p-4">
