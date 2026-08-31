@@ -565,7 +565,16 @@ function Dashboard() {
               </span>
             </div>
 
-            <MarketPulse key={lang} t={t} lang={lang} />
+            <MarketPulse
+              key={lang}
+              t={t}
+              lang={lang}
+              onLoadPair={fetchCoinSignal}
+              onAddToWatchlist={addToWatchlist}
+              watchlist={watchlist}
+              onAddToHitrunBot={addHitrunBotPair}
+              novaPairs={allHitrunBotPairs}
+            />
 
             {lastUpdate && (
               <span className="text-[#333] text-xs hidden sm:block">

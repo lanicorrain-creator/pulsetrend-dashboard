@@ -417,6 +417,18 @@ export default function MarketPulse({
     if (!snapshot && !loading) loadPulse()
   }
 
+  const handleClose = () => {
+    setOpen(false)
+    setSelectedRow(null)
+    setPairCardData(null)
+    setPairCardError('')
+  }
+
+  const handleOpenChart = (symbol) => {
+    setChartSymbol(symbol)
+    handleClose()
+  }
+
   const normalizedBias = snapshot?.bias?.toLowerCase() || ''
   const biasColor = normalizedBias.includes('bullish')
     ? 'var(--green)'
@@ -450,7 +462,7 @@ export default function MarketPulse({
       </button>
 
       {open && createPortal(
-        <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm" onClick={() => setOpen(false)}>
+        <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm" onClick={handleClose}>
           <section
             role="dialog"
             aria-modal="true"
@@ -484,7 +496,7 @@ export default function MarketPulse({
                 )}
                 <button
                   type="button"
-                  onClick={() => setOpen(false)}
+                  onClick={handleClose}
                   title={t.close}
                   aria-label={t.close}
                   className="rounded-lg border border-[#222] p-2 text-[#555] transition-colors hover:border-[#333] hover:text-white"
@@ -658,7 +670,7 @@ export default function MarketPulse({
                 setPairCardError('')
               }}
               onOpenCard={() => handleOpenPairCard(selectedRow)}
-              onOpenChart={() => setChartSymbol(selectedSymbol)}
+              onOpenChart={() => handleOpenChart(selectedSymbol)}
               onAddWatchlist={() => onAddToWatchlist?.(selectedSymbol)}
               onAddNova={() => onAddToHitrunBot?.(selectedSymbol, '15', '15m')}
               onAddToHitrunBot={onAddToHitrunBot}
@@ -946,13 +958,18 @@ function LeaderList({ title, rows, emptyLabel, bullish = false, onSelect }) {
       <p className="mb-3 text-[10px] font-black uppercase tracking-[0.14em] text-[#666]">{title}</p>
       <div className="space-y-2">
         {rows.length ? rows.map((row, index) => (
-          <div key={row.ticker.symbol} className="flex items-center justify-between gap-3 text-xs">
+          <button
+            type="button"
+            key={row.ticker.symbol}
+            onClick={() => onSelect(row)}
+            className="flex w-full items-center justify-between gap-3 rounded-lg px-1 py-0.5 text-left text-xs transition-colors hover:bg-[#171717]"
+          >
             <span className="min-w-0 truncate text-[#bbb]">{index + 1}. {pairName(row)}</span>
             <span className="flex shrink-0 items-center gap-2">
               <span className={row.ticker.change24h >= 0 ? 'text-[var(--green)]' : 'text-[var(--red)]'}>{formatPercent(row.ticker.change24h)}</span>
               {bullish ? <TrendingUp size={12} style={{ color }} /> : <TrendingDown size={12} style={{ color }} />}
             </span>
-          </div>
+          </button>
         )) : <p className="text-xs text-[#444]">{emptyLabel}</p>}
       </div>
     </div>
