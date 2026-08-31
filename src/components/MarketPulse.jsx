@@ -683,7 +683,7 @@ export default function MarketPulse({
       )}
 
       {chartSymbol && (
-        <TradingViewChart symbol={chartSymbol} onClose={() => setChartSymbol(null)} t={t} />
+        <TradingViewChart symbol={chartSymbol} onClose={() => setChartSymbol(null)} t={t} lowered />
       )}
     </>
   )

@@ -5,7 +5,7 @@ import { T as Translations } from '../i18n'
 // Maps a Bybit perpetual symbol to TradingView format.
 const toTVSymbol = (symbol) => `BYBIT:${symbol}.P`
 
-export default function TradingViewChart({ symbol, onClose, t: tProp }) {
+export default function TradingViewChart({ symbol, onClose, t: tProp, lowered = false }) {
   const t = tProp || Translations.en
   const containerRef = useRef(null)
   const widgetRef = useRef(null)
@@ -71,7 +71,7 @@ export default function TradingViewChart({ symbol, onClose, t: tProp }) {
       onClick={onClose}
     >
       <div
-        className="relative w-[90vw] h-[80vh] max-w-6xl bg-[#0d0d0d] border border-[#222] rounded-2xl overflow-hidden shadow-2xl"
+        className={`relative h-[80vh] w-[90vw] max-w-6xl overflow-hidden rounded-2xl border border-[#222] bg-[#0d0d0d] shadow-2xl ${lowered ? 'translate-y-[4vh]' : ''}`}
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
