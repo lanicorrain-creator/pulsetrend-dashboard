@@ -66,7 +66,7 @@ export default function ScoreScanMenu({ coinData, t }) {
 
       <div role="list" aria-label={t.scoreScan} className="max-h-[70vh] overflow-y-auto">
         {visibleRows.map((data, index) => {
-          const { ticker, signal, overallScore, scoreClassification, scorePriceAction, scoreOverbought } = data
+          const { ticker, signal, overallScore, scoreClassification, scorePriceAction, scoreStatus } = data
           const bullish = scoreClassification === 'bullish'
           const scoreColor = bullish ? 'var(--green)' : 'var(--red)'
           const change = Number(ticker?.change24h)
@@ -99,7 +99,7 @@ export default function ScoreScanMenu({ coinData, t }) {
                   {directionLabel(signal?.htfCandleGreen, t)}
                 </span>
                 <span className="hidden text-[10px] font-semibold text-[#888] md:block">
-                  {scoreOverbought ? t.overbought : t.oversold}
+                  {scoreStatus === 'overbought' ? t.overbought : scoreStatus === 'oversold' ? t.oversold : t.neutralLabel}
                 </span>
                 <span className={`hidden text-[10px] font-bold md:block ${scorePriceAction === 'bullish' ? 'text-[var(--green)]' : scorePriceAction === 'bearish' ? 'text-[var(--red)]' : 'text-[var(--amber)]'}`}>
                   {scorePriceAction === 'neutral' ? t.unpredictable : directionLabel(scorePriceAction, t)}

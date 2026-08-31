@@ -175,7 +175,7 @@ export default function SearchPanel({ t: tProp }) {
         const htfColor    = htfWarn ? 'var(--amber)' : htfGreen === true ? 'var(--green)' : htfGreen === false ? 'var(--red)' : '#555'
         const htfBg       = htfWarn ? 'color-mix(in srgb, var(--amber) 9%, transparent)' : htfGreen === true ? 'color-mix(in srgb, var(--green) 9%, transparent)' : htfGreen === false ? 'color-mix(in srgb, var(--red) 9%, transparent)' : '#ffffff08'
         const rsi         = sig?.rsiMod ?? 50
-        const overbought  = rsi > 60
+        const scoreStatus = rsi > 60 ? 'overbought' : rsi < 40 ? 'oversold' : 'neutral'
         const obColor     = '#888'
         const obBg        = '#ffffff08'
         const trendMs     = sig?.trendDurationMs
@@ -243,7 +243,7 @@ export default function SearchPanel({ t: tProp }) {
                 <p className="text-[#444] mb-1 text-[10px]">{t.currentStatus}</p>
                 <span className="inline-block px-2 py-0.5 rounded-md text-[11px] font-bold"
                   style={{ color: obColor, backgroundColor: obBg }}>
-                  {sig ? (overbought ? t.overbought : t.oversold) : '—'}
+                  {sig ? (scoreStatus === 'overbought' ? t.overbought : scoreStatus === 'oversold' ? t.oversold : t.neutralLabel) : '—'}
                 </span>
               </div>
             </div>

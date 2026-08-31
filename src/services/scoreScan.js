@@ -2,7 +2,9 @@ import { getAllLinearTickers, getKlines } from './bybit'
 import { calcEma200, calcPriceActionDuration, calcSignals, calcTrendDuration } from './signals'
 import { calculateOverallScore, isDirectionalOverallScore } from './overallScore'
 
-const SCAN_CANDLE_LIMIT = 260
+// EMA-200 needs substantially more than 260 bars to converge. One full Bybit
+// page closely matches the longer coin-card histories without adding requests.
+const SCAN_CANDLE_LIMIT = 1000
 const SCAN_CONCURRENCY = 6
 const FRESH_TREND_MAX_MS = 15 * 60 * 1000
 const SNAPSHOT_CACHE_MS = 90 * 1000
@@ -79,6 +81,7 @@ async function scoreTicker(ticker) {
     overallScore: overall.score,
     scoreClassification: overall.classification,
     scorePriceAction: overall.priceAction,
+    scoreStatus: overall.status,
     scoreOverbought: overall.overbought,
     trendDurationMs: calcTrendDuration(k1m, k5m),
   }

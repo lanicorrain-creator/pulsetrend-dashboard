@@ -96,9 +96,8 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
   const htfColor = htfWarn ? 'var(--amber)' : htfGreen === true ? 'var(--green)' : htfGreen === false ? 'var(--red)' : '#555'
   const htfBg    = htfWarn ? 'color-mix(in srgb, var(--amber) 9%, transparent)' : htfGreen === true ? 'color-mix(in srgb, var(--green) 9%, transparent)' : htfGreen === false ? 'color-mix(in srgb, var(--red) 9%, transparent)' : '#ffffff08'
 
-  // Overbought / Oversold — plain text, no color coding
-  const rsi = sig?.rsiMod ?? 50
-  const overbought = rsi > 60
+  // RSI status — overbought above 60, oversold below 40, otherwise neutral.
+  const { score: scoreFinal, classification: scoreClassification, status: scoreStatus } = calculateOverallScore(sig)
   const obColor = '#888'
   const obBg    = '#ffffff08'
 
@@ -117,9 +116,8 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
 
   // Overall score (0–10) based ONLY on the 4 visible card indicators.
   // Shared with the all-pairs score scanner so both views always agree.
-  const { score: scoreFinal } = calculateOverallScore(sig)
-  const scoreColor = scoreFinal >= 7 ? 'var(--green)' : scoreFinal <= 3 ? 'var(--red)' : 'var(--amber)'
-  const scoreLabel = scoreFinal >= 7 ? t.scoreLabels.bullish : scoreFinal <= 3 ? t.scoreLabels.bearish : t.scoreLabels.neutral
+  const scoreColor = scoreClassification === 'bullish' ? 'var(--green)' : scoreClassification === 'bearish' ? 'var(--red)' : 'var(--amber)'
+  const scoreLabel = t.scoreLabels[scoreClassification]
 
   // Recent signals
   const recentSignals = sig?.recentSignals ?? []
@@ -139,7 +137,7 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
   // Card accent color based on score
   const accentBorderColor = hasRecentSignal
     ? `color-mix(in srgb, ${glowColor} 33%, transparent)`
-    : scoreFinal >= 7 ? 'color-mix(in srgb, var(--green) 13%, transparent)' : scoreFinal <= 3 ? 'color-mix(in srgb, var(--red) 13%, transparent)' : 'var(--border-sub)'
+    : scoreClassification === 'bullish' ? 'color-mix(in srgb, var(--green) 13%, transparent)' : scoreClassification === 'bearish' ? 'color-mix(in srgb, var(--red) 13%, transparent)' : 'var(--border-sub)'
 
   return (
     <div
@@ -153,7 +151,7 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
       {sig && (
         <div
           className="absolute left-0 top-4 bottom-4 w-0.5 rounded-full"
-          style={{ backgroundColor: scoreFinal >= 7 ? 'color-mix(in srgb, var(--green) 40%, transparent)' : scoreFinal <= 3 ? 'color-mix(in srgb, var(--red) 40%, transparent)' : 'color-mix(in srgb, var(--border-hi) 40%, transparent)' }}
+          style={{ backgroundColor: scoreClassification === 'bullish' ? 'color-mix(in srgb, var(--green) 40%, transparent)' : scoreClassification === 'bearish' ? 'color-mix(in srgb, var(--red) 40%, transparent)' : 'color-mix(in srgb, var(--border-hi) 40%, transparent)' }}
         />
       )}
 
@@ -291,7 +289,7 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
             className="inline-block px-2 py-0.5 rounded-md text-[11px] font-bold"
             style={{ color: obColor, backgroundColor: obBg }}
           >
-            {sig ? (overbought ? t.overbought : t.oversold) : '—'}
+            {sig ? (scoreStatus === 'overbought' ? t.overbought : scoreStatus === 'oversold' ? t.oversold : t.neutralLabel) : '—'}
           </span>
         </div>
       </div>
