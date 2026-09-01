@@ -4,6 +4,7 @@ import { calcKiteGooseTrades } from '../services/signals'
 import { T as Translations } from '../i18n'
 import TradingViewChart from './TradingViewChart'
 import { calculateOverallScore } from '../services/overallScore'
+import { getSignalAlertType, isSignalGlowActive } from '../services/signalAlerts'
 
 
 const PAGE_LOADED_AT = Date.now()
@@ -125,10 +126,10 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
 
   // Glow when a signal fired within last 5 minutes
   const latestSig = recentSignals[0]
-  const latestAge = latestSig ? currentTime - latestSig.time * (latestSig.time < 1e12 ? 1000 : 1) : Infinity
-  const hasRecentSignal = latestAge < 5 * 60 * 1000
+  const hasRecentSignal = isSignalGlowActive(latestSig, currentTime)
+  const alertType = getSignalAlertType(latestSig)
   const glowColor = hasRecentSignal
-    ? (latestSig.label.includes('LONG') ? 'var(--green)' : latestSig.label.includes('SHORT') ? 'var(--red)' : 'var(--amber)')
+    ? ({ green: 'var(--green)', red: 'var(--red)', amber: 'var(--amber)' }[alertType])
     : null
 
   const coinSymbol = ticker.symbol.replace('USDT', '').toLowerCase()

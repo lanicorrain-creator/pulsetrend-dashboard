@@ -14,6 +14,7 @@ import { scanFreshTrends } from './services/freshTrend'
 import { scanOverallScores } from './services/scoreScan'
 import { calcSignals, calcVwap, calcCurrentTrendEmas, calcRocketRegime, calcTrendDuration, calcPriceActionDuration } from './services/signals'
 import { calculateOverallScore } from './services/overallScore'
+import { getSignalAlertType, getSignalKey, isSignalGlowActive, scheduleSignalSound, signalTimeMs } from './services/signalAlerts'
 import { T } from './i18n'
 
 const TF_BASE = '5'   // 5m — main signals on cards
@@ -186,6 +187,9 @@ function Dashboard() {
     document.documentElement.setAttribute('data-theme', theme)
   }, [theme])
   const prevSignalKeysRef = useRef(new Set())
+  const audioContextRef = useRef(null)
+  const nextSoundAtRef = useRef(0)
+  const soundEnabledRef = useRef(soundEnabled)
   const watchSearchRef = useRef(null)
   const intervalRef = useRef(null)
   const marketFetchIdRef = useRef(0)
@@ -230,54 +234,94 @@ function Dashboard() {
   }
 
   // ── Sound alerts ─────────────────────────────────────────────────────────
-  const playBeep = useCallback((type) => {
-    if (!soundEnabled) return
-    try {
-      const ctx = new (window.AudioContext || window.webkitAudioContext)()
-      const osc = ctx.createOscillator()
-      const gain = ctx.createGain()
-      osc.connect(gain)
-      gain.connect(ctx.destination)
-      gain.gain.value = 0.15
-      if (type === 'long') { osc.frequency.value = 880; osc.type = 'sine' }
-      else if (type === 'short') { osc.frequency.value = 440; osc.type = 'square' }
-      else { osc.frequency.value = 660; osc.type = 'triangle' }
-      osc.start()
-      osc.stop(ctx.currentTime + 0.15)
-    } catch {
-      // Non-critical action; keep the dashboard responsive.
-    }
-  }, [soundEnabled])
+  const getAudioContext = useCallback(() => {
+    if (audioContextRef.current?.state !== 'closed') return audioContextRef.current
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext
+    if (!AudioContextClass) return null
+    audioContextRef.current = new AudioContextClass()
+    nextSoundAtRef.current = 0
+    return audioContextRef.current
+  }, [])
 
-  // Detect new signals across all data and update log
-  const detectNewSignals = useCallback((allData) => {
-    const newKeys = new Set()
-    const newEntries = []
-    for (const d of allData) {
-      const sym = d.ticker?.symbol || d.signal?.symbol
-      const signals = d.signal?.recentSignals ?? []
-      for (const s of signals) {
-        const key = `${sym}-${s.label}-${s.time}`
-        newKeys.add(key)
-        if (!prevSignalKeysRef.current.has(key)) {
-          const age = Date.now() - s.time * (s.time < 1e12 ? 1000 : 1)
-          if (age < 5 * 60 * 1000) {
-            newEntries.push({ symbol: sym, label: s.label, price: s.price, time: s.time })
-          }
-        }
-      }
+  const unlockAudio = useCallback(() => {
+    if (!soundEnabledRef.current) return
+    try {
+      const context = getAudioContext()
+      if (context?.state === 'suspended') context.resume().catch(() => {})
+    } catch {
+      // Browsers can decline audio until a direct user interaction.
     }
-    prevSignalKeysRef.current = newKeys
-    if (newEntries.length > 0) {
-      const hasLong = newEntries.some(e => e.label.includes('LONG'))
-      const hasShort = newEntries.some(e => e.label.includes('SHORT'))
-      if (hasLong) playBeep('long')
-      else if (hasShort) playBeep('short')
-      else playBeep('tp')
+  }, [getAudioContext])
+
+  const playSignalAlert = useCallback((type) => {
+    if (!soundEnabledRef.current) return
+    const context = audioContextRef.current
+    if (!context || context.state !== 'running') return
+
+    try {
+      const startAt = Math.max(context.currentTime + 0.02, nextSoundAtRef.current)
+      nextSoundAtRef.current = scheduleSignalSound(context, type, startAt) + 0.08
+    } catch {
+      // Sound is optional; alert failures must not interrupt market updates.
     }
-  }, [playBeep])
+  }, [])
+
+  const toggleSound = useCallback(() => {
+    const nextEnabled = !soundEnabledRef.current
+    soundEnabledRef.current = nextEnabled
+    setSoundEnabled(nextEnabled)
+
+    if (nextEnabled) {
+      unlockAudio()
+    } else {
+      const context = audioContextRef.current
+      audioContextRef.current = null
+      nextSoundAtRef.current = 0
+      context?.close().catch(() => {})
+    }
+  }, [unlockAudio])
 
   useEffect(() => {
+    const handleInteraction = () => unlockAudio()
+    window.addEventListener('pointerdown', handleInteraction, { capture: true })
+    window.addEventListener('keydown', handleInteraction, { capture: true })
+    return () => {
+      window.removeEventListener('pointerdown', handleInteraction, { capture: true })
+      window.removeEventListener('keydown', handleInteraction, { capture: true })
+      const context = audioContextRef.current
+      audioContextRef.current = null
+      context?.close().catch(() => {})
+    }
+  }, [unlockAudio])
+
+  // Detect the newest signal on each card using the same five-minute condition as its glow.
+  const detectNewSignals = useCallback((allData) => {
+    const newEntries = []
+
+    for (const data of allData) {
+      const symbol = data.ticker?.symbol || data.signal?.symbol
+      const signal = data.signal?.recentSignals?.[0]
+      const key = getSignalKey(symbol, signal)
+      if (!key || prevSignalKeysRef.current.has(key)) continue
+
+      prevSignalKeysRef.current.add(key)
+      if (isSignalGlowActive(signal)) {
+        newEntries.push({ type: getSignalAlertType(signal), time: signalTimeMs(signal) })
+      }
+    }
+
+    // Keep duplicate protection bounded during long-running dashboard sessions.
+    if (prevSignalKeysRef.current.size > 5000) {
+      prevSignalKeysRef.current = new Set([...prevSignalKeysRef.current].slice(-2500))
+    }
+
+    newEntries
+      .sort((a, b) => a.time - b.time)
+      .forEach(entry => playSignalAlert(entry.type))
+  }, [playSignalAlert])
+
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled
     localStorage.setItem('sound_alerts', soundEnabled ? 'on' : 'off')
   }, [soundEnabled])
 
@@ -593,7 +637,7 @@ function Dashboard() {
             </button>
 
             <button
-              onClick={() => setSoundEnabled(v => !v)}
+              onClick={toggleSound}
               className={`p-2 rounded-xl bg-[#141414] border transition-colors ${soundEnabled ? 'border-[#05a70a44]' : 'border-[#222] hover:border-[#444]'}`}
               title={soundEnabled ? t.soundAlertsOn : t.soundAlertsOff}
             >
