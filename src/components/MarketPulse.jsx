@@ -73,6 +73,10 @@ function containsScoreLanguage(text) {
   return /\b(?:scores?|scoring)\b|\b\d{1,3}\s*\/\s*100\b|\b(?:ocen\w*|točk\w*)\b/i.test(text)
 }
 
+function containsStrongBiasLanguage(text) {
+  return /\bstrong(?:ly)?\s+(?:bullish|bearish)\b|\b(?:močno|izrazito)\s+(?:bikovsk\w*|medvedj\w*)\b/i.test(text)
+}
+
 function mentionsExcludedPair(text, snapshot) {
   const excludedSymbols = snapshot.rows
     .filter(row => !isPulseNewsCandidate(row))
@@ -276,7 +280,7 @@ function buildPrompt(snapshot, lang) {
 
   return `You are the PulseTrend PulseNews desk. Write a concise, engaging current-market wire briefing using ONLY the measured facts below.
 
-This is technical market-flow commentary, not an external news feed. Write for a complete beginner using short sentences and ordinary language. Never mention scores, scoring systems, indicator names, formulas, or unexplained trading jargon. Explain the market as broadly bullish, bearish, or mixed; say whether more pairs are rising or falling; include the Fear & Greed status when available; and identify fresh moves and notable pairs.
+This is technical market-flow commentary, not an external news feed. Write for a complete beginner using short sentences and ordinary language. Never mention scores, scoring systems, indicator names, formulas, or unexplained trading jargon. Describe market direction only as bullish, bearish, or mixed. Never use "strong bullish", "strong bearish", "strongly bullish", or "strongly bearish". Say whether more pairs are rising or falling; include the Fear & Greed status when available; and identify fresh moves and notable pairs.
 
 Do not invent events, catalysts, reasons for price movement, quotes, forecasts, probabilities, or data. Do not say that a move was caused by something. Clearly describe mixed or conflicting evidence. Mention that conditions can change. Do not tell the reader to buy, sell, long, or short. Never name, feature, or suggest watching a pair that moved more than 5% up or down during the last 24 hours; all named-pair lists below are already filtered to that limit.
 
@@ -347,6 +351,7 @@ export default function MarketPulse({
       const acceptedText = text
         && hasPulseNewsStructure(text)
         && !containsScoreLanguage(text)
+        && !containsStrongBiasLanguage(text)
         && !mentionsExcludedPair(text, marketSnapshot)
         ? `${text}\n\n${getWorthWatchingLine(marketSnapshot, t)}`
         : ''

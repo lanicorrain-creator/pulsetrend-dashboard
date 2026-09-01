@@ -1,5 +1,11 @@
 const FRESH_TREND_MAX_MS = 15 * 60 * 1000
 
+export function normalizePulseBias(bias) {
+  if (bias === 'strongBullish') return 'bullish'
+  if (bias === 'strongBearish') return 'bearish'
+  return bias
+}
+
 function percent(part, total) {
   return total > 0 ? Math.round((part / total) * 100) : 0
 }
@@ -8,7 +14,7 @@ export function summarizePulseSnapshot(snapshot) {
   if (!snapshot) return null
   return {
     generatedAt: snapshot.generatedAt,
-    bias: snapshot.bias,
+    bias: normalizePulseBias(snapshot.bias),
     successfulPairs: snapshot.successfulPairs,
     bullishPairs: snapshot.bullishRows?.length || 0,
     bearishPairs: snapshot.bearishRows?.length || 0,
@@ -21,12 +27,13 @@ export function comparePulseSnapshots(current, previous) {
   if (!current || !previous || current.generatedAt === previous.generatedAt) return null
 
   const currentSummary = summarizePulseSnapshot(current)
+  const previousBias = normalizePulseBias(previous.bias)
   const previousSymbols = new Set(previous.freshSymbols || [])
 
   return {
     previousGeneratedAt: previous.generatedAt,
-    biasChanged: currentSummary.bias !== previous.bias,
-    previousBias: previous.bias,
+    biasChanged: currentSummary.bias !== previousBias,
+    previousBias,
     currentBias: currentSummary.bias,
     bullishDelta: currentSummary.bullishPairs - (previous.bullishPairs || 0),
     bearishDelta: currentSummary.bearishPairs - (previous.bearishPairs || 0),
@@ -61,10 +68,10 @@ export function getMarketBreadth(snapshot) {
 }
 
 export function hasFearGreedConflict(snapshot) {
-  const bias = snapshot?.bias
+  const bias = normalizePulseBias(snapshot?.bias)
   const fearGreed = snapshot?.fearGreed?.classificationKey
-  const bullishMarket = bias === 'bullish' || bias === 'strongBullish'
-  const bearishMarket = bias === 'bearish' || bias === 'strongBearish'
+  const bullishMarket = bias === 'bullish'
+  const bearishMarket = bias === 'bearish'
   const fearful = fearGreed === 'fear' || fearGreed === 'extremeFear'
   const greedy = fearGreed === 'greed' || fearGreed === 'extremeGreed'
   return (bullishMarket && fearful) || (bearishMarket && greedy)

@@ -125,15 +125,11 @@ function buildSnapshot(rows, totalPairs, failures) {
   const sentimentScore = Math.round(
     Math.max(0, Math.min(100, averageScore * 5 + advancingShare * 25 + advancingTurnoverShare * 25)),
   )
-  const bias = sentimentScore >= 67
-    ? 'strongBullish'
-    : sentimentScore >= 56
-      ? 'bullish'
-      : sentimentScore <= 33
-        ? 'strongBearish'
-        : sentimentScore <= 44
-          ? 'bearish'
-          : 'mixed'
+  const bias = sentimentScore >= 56
+    ? 'bullish'
+    : sentimentScore <= 44
+      ? 'bearish'
+      : 'mixed'
 
   return {
     generatedAt: Date.now(),

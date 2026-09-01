@@ -6,6 +6,7 @@ import {
   getMarketBreadth,
   getPulseWatchReasonKeys,
   hasFearGreedConflict,
+  normalizePulseBias,
   summarizePulseSnapshot,
 } from '../src/services/pulseNewsInsights.js'
 
@@ -61,8 +62,16 @@ test('calculates market breadth as transparent counts and percentages', () => {
   })
 })
 
+test('normalizes legacy strong market labels to bullish or bearish', () => {
+  assert.equal(normalizePulseBias('strongBullish'), 'bullish')
+  assert.equal(normalizePulseBias('strongBearish'), 'bearish')
+  assert.equal(normalizePulseBias('mixed'), 'mixed')
+  assert.equal(summarizePulseSnapshot(snapshot({ bias: 'strongBullish' })).bias, 'bullish')
+})
+
 test('detects only opposing directional market and Fear & Greed readings', () => {
   assert.equal(hasFearGreedConflict(snapshot()), true)
+  assert.equal(hasFearGreedConflict(snapshot({ bias: 'strongBullish' })), true)
   assert.equal(hasFearGreedConflict(snapshot({ bias: 'bearish', fearGreed: { classificationKey: 'greed' } })), true)
   assert.equal(hasFearGreedConflict(snapshot({ bias: 'bullish', fearGreed: { classificationKey: 'greed' } })), false)
   assert.equal(hasFearGreedConflict(snapshot({ bias: 'mixed' })), false)
