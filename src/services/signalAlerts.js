@@ -41,6 +41,12 @@ export function getSignalKey(symbol, signal) {
   return `${symbol}-${String(signal?.label || '')}-${time}`
 }
 
+export function resolveAudioContext(currentContext, AudioContextClass) {
+  if (currentContext && currentContext.state !== 'closed') return currentContext
+  if (!AudioContextClass) return null
+  return new AudioContextClass()
+}
+
 export function scheduleSignalSound(context, type, startAt = context.currentTime) {
   const pattern = SIGNAL_SOUND_PATTERNS[type] || SIGNAL_SOUND_PATTERNS.amber
   let endAt = startAt

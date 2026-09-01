@@ -4,6 +4,7 @@ import {
   getSignalAlertType,
   getSignalKey,
   isSignalGlowActive,
+  resolveAudioContext,
   scheduleSignalSound,
   SIGNAL_SOUND_PATTERNS,
   signalTimeMs,
@@ -38,6 +39,25 @@ test('green, red, and amber use distinct melodic patterns', () => {
   assert.ok(SIGNAL_SOUND_PATTERNS.green[1].frequency > SIGNAL_SOUND_PATTERNS.green[0].frequency)
   assert.ok(SIGNAL_SOUND_PATTERNS.red[1].frequency < SIGNAL_SOUND_PATTERNS.red[0].frequency)
   assert.equal(SIGNAL_SOUND_PATTERNS.amber[0].frequency, SIGNAL_SOUND_PATTERNS.amber[1].frequency)
+})
+
+test('creates an audio context when none exists and reuses an open context', () => {
+  let creations = 0
+  class FakeAudioContext {
+    constructor() {
+      creations += 1
+      this.state = 'suspended'
+    }
+  }
+
+  const created = resolveAudioContext(null, FakeAudioContext)
+  assert.ok(created instanceof FakeAudioContext)
+  assert.equal(resolveAudioContext(created, FakeAudioContext), created)
+  assert.equal(creations, 1)
+
+  created.state = 'closed'
+  assert.notEqual(resolveAudioContext(created, FakeAudioContext), created)
+  assert.equal(creations, 2)
 })
 
 test('schedules every note and reports when a cue ends', () => {

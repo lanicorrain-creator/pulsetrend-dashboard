@@ -14,7 +14,7 @@ import { scanFreshTrends } from './services/freshTrend'
 import { scanOverallScores } from './services/scoreScan'
 import { calcSignals, calcVwap, calcCurrentTrendEmas, calcRocketRegime, calcTrendDuration, calcPriceActionDuration } from './services/signals'
 import { calculateOverallScore } from './services/overallScore'
-import { getSignalAlertType, getSignalKey, isSignalGlowActive, scheduleSignalSound, signalTimeMs } from './services/signalAlerts'
+import { getSignalAlertType, getSignalKey, isSignalGlowActive, resolveAudioContext, scheduleSignalSound, SIGNAL_GLOW_WINDOW_MS, signalTimeMs } from './services/signalAlerts'
 import { T } from './i18n'
 
 const TF_BASE = '5'   // 5m — main signals on cards
@@ -189,6 +189,7 @@ function Dashboard() {
   const prevSignalKeysRef = useRef(new Set())
   const audioContextRef = useRef(null)
   const nextSoundAtRef = useRef(0)
+  const pendingSignalAlertsRef = useRef([])
   const soundEnabledRef = useRef(soundEnabled)
   const watchSearchRef = useRef(null)
   const intervalRef = useRef(null)
@@ -235,36 +236,62 @@ function Dashboard() {
 
   // ── Sound alerts ─────────────────────────────────────────────────────────
   const getAudioContext = useCallback(() => {
-    if (audioContextRef.current?.state !== 'closed') return audioContextRef.current
     const AudioContextClass = window.AudioContext || window.webkitAudioContext
-    if (!AudioContextClass) return null
-    audioContextRef.current = new AudioContextClass()
-    nextSoundAtRef.current = 0
-    return audioContextRef.current
+    const context = resolveAudioContext(audioContextRef.current, AudioContextClass)
+    if (context !== audioContextRef.current) nextSoundAtRef.current = 0
+    audioContextRef.current = context
+    return context
   }, [])
+
+  const scheduleAlert = useCallback((context, type) => {
+    const startAt = Math.max(context.currentTime + 0.02, nextSoundAtRef.current)
+    nextSoundAtRef.current = scheduleSignalSound(context, type, startAt) + 0.08
+  }, [])
+
+  const flushPendingAlerts = useCallback((context) => {
+    if (!soundEnabledRef.current || context?.state !== 'running') return
+    const now = Date.now()
+    const pending = pendingSignalAlertsRef.current
+    pendingSignalAlertsRef.current = []
+    pending
+      .filter(alert => alert.expiresAt > now)
+      .forEach(alert => scheduleAlert(context, alert.type))
+  }, [scheduleAlert])
 
   const unlockAudio = useCallback(() => {
     if (!soundEnabledRef.current) return
     try {
       const context = getAudioContext()
-      if (context?.state === 'suspended') context.resume().catch(() => {})
+      if (!context) return
+      if (context.state === 'running') {
+        flushPendingAlerts(context)
+      } else if (context.state === 'suspended') {
+        context.resume().then(() => flushPendingAlerts(context)).catch(() => {})
+      }
     } catch {
       // Browsers can decline audio until a direct user interaction.
     }
-  }, [getAudioContext])
+  }, [flushPendingAlerts, getAudioContext])
 
-  const playSignalAlert = useCallback((type) => {
+  const playSignalAlert = useCallback((type, signalAt) => {
     if (!soundEnabledRef.current) return
     const context = audioContextRef.current
-    if (!context || context.state !== 'running') return
+
+    if (!context || context.state !== 'running') {
+      pendingSignalAlertsRef.current.push({
+        type,
+        expiresAt: signalAt + SIGNAL_GLOW_WINDOW_MS,
+      })
+      pendingSignalAlertsRef.current = pendingSignalAlertsRef.current.slice(-100)
+      return
+    }
 
     try {
-      const startAt = Math.max(context.currentTime + 0.02, nextSoundAtRef.current)
-      nextSoundAtRef.current = scheduleSignalSound(context, type, startAt) + 0.08
+      scheduleAlert(context, type)
     } catch {
       // Sound is optional; alert failures must not interrupt market updates.
     }
-  }, [])
+  }, [scheduleAlert])
 
   const toggleSound = useCallback(() => {
     const nextEnabled = !soundEnabledRef.current
@@ -277,6 +304,7 @@ function Dashboard() {
       const context = audioContextRef.current
       audioContextRef.current = null
       nextSoundAtRef.current = 0
+      pendingSignalAlertsRef.current = []
       context?.close().catch(() => {})
     }
   }, [unlockAudio])
@@ -290,6 +318,7 @@ function Dashboard() {
       window.removeEventListener('keydown', handleInteraction, { capture: true })
       const context = audioContextRef.current
       audioContextRef.current = null
+      pendingSignalAlertsRef.current = []
       context?.close().catch(() => {})
     }
   }, [unlockAudio])
@@ -317,7 +346,7 @@ function Dashboard() {
 
     newEntries
       .sort((a, b) => a.time - b.time)
-      .forEach(entry => playSignalAlert(entry.type))
+      .forEach(entry => playSignalAlert(entry.type, entry.time))
   }, [playSignalAlert])
 
   useEffect(() => {
