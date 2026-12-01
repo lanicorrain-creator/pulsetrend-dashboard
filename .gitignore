@@ -34,3 +34,6 @@ release/
 .codex-data/
 .dev_server_info
 .dev_server_port
+
+# Hosted compiled Mac application chunks (not source)
+mac-downloads/assets/parts/
