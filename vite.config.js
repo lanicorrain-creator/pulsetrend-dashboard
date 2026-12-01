@@ -2,6 +2,7 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import fs from 'fs'
 import path from 'path'
+import process from 'node:process'
 import JavaScriptObfuscator from 'javascript-obfuscator'
 
 // Post-build obfuscation plugin — only runs for Electron builds
@@ -11,7 +12,7 @@ function obfuscatorPlugin() {
     closeBundle() {
       if (process.env.ELECTRON !== 'true') return
       if (process.env.SKIP_OBFUSCATION === 'true') return
-      const distDir = path.resolve('dist/assets')
+      const distDir = path.resolve('desktop-dist/assets')
       if (!fs.existsSync(distDir)) return
       const files = fs.readdirSync(distDir).filter(f => f.endsWith('.js') && !f.includes('worker'))
       for (const file of files) {
@@ -44,9 +45,12 @@ export default defineConfig({
   plugins: [react(), obfuscatorPlugin()],
   // Use relative paths so Electron can load files from disk
   base: process.env.ELECTRON === 'true' ? './' : '/',
+  build: {
+    outDir: process.env.ELECTRON === 'true' ? 'desktop-dist' : 'dist',
+  },
   server: {
     watch: {
-      ignored: ['**/release/**', '**/dist/**', '**/.claude-data/**'],
+      ignored: ['**/release/**', '**/dist/**', '**/desktop-dist/**', '**/Mac-Applications/**', '**/.claude-data/**'],
     },
     hmr: {
       clientPort: 443,

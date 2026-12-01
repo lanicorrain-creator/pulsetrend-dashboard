@@ -626,7 +626,7 @@ function Dashboard() {
       <div className="border-b border-[#1a1a1a] sticky top-0 z-40 bg-[#0d0d0d]/95 backdrop-blur">
         <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <img src="/logo.svg" alt="PulseTrend" className="w-8 h-8" />
+            <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="PulseTrend" className="w-8 h-8" />
             <h1 className="text-white font-bold text-lg leading-tight">PulseTrend</h1>
           </div>
 

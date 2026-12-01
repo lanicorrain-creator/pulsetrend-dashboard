@@ -1,16 +1,29 @@
-# React + Vite
+# PulseTrend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Crypto market dashboard with CoinCards, PulseNews, watchlists, notes, and NOVA views.
 
-Currently, two official plugins are available:
+## Download the Mac application
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+Use the downward-arrow Download button in the toolbar at the top of the Nxcode preview panel. Extract the downloaded project ZIP and open `Mac-Applications`.
 
-## React Compiler
+- `PulseTrend-Apple-Silicon.tar.gz` is the application for Macs with Apple chips.
+- `PulseTrend-Intel.tar.gz` is the application for Intel Macs.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Extract the matching archive and follow `START-HERE.txt` or the included `READ-ME.txt`. The archive contains the compiled `.app`, not just the source code. Keep the `.app` inside the archive until extraction so its permissions and symbolic links are preserved.
 
-## Expanding the ESLint configuration
+These exports are **not Apple Developer ID signed or notarized**. The included consent-based helper adds a local ad-hoc signature and clears quarantine on the adjacent exported app only; it does not disable system-wide security. Actual Mac launch, installed audio, and live exchange access remain unverified in this non-Mac environment.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+The app bundles its dashboard locally but still requires internet access for market data and external services. Browser data does not automatically migrate into the desktop app. Existing desktop app identity and saved-data location are unchanged.
+
+## Development and reproducible exports
+
+```sh
+npm ci
+npm run dev -- --host 0.0.0.0
+npm test
+npm run electron:export:mac
+```
+
+Desktop builds use `desktop-dist`, separately from the web build in `dist`. Mac export builds both CPU architectures and writes application archives into `Mac-Applications`. Move existing archives to a safe location before creating another export.
+
+For Apple Developer ID signing and notarization, build on macOS using your own Apple Developer credentials. No signing credential or personal exchange credential is included in these application packages.
