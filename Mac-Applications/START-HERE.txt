@@ -1,0 +1,51 @@
+PULSETREND — MAC DESKTOP EXPORT
+
+Choose your download
+--------------------
+On your Mac, choose Apple menu > About This Mac.
+- If it says Chip: Apple M1, M2, M3, M4, M5, or another Apple chip, use the Apple-Silicon archive.
+- If it says Processor: Intel, use the Intel archive.
+- These separate builds do not require Rosetta.
+
+Download and install
+--------------------
+1. Use the downward-arrow Download button at the top of the Nxcode preview panel.
+   This downloads the project ZIP. Extract it and open the Mac-Applications folder.
+2. Double-click the matching .tar.gz application archive to extract it.
+   Keeping the app inside this archive preserves the permissions and symbolic links it needs.
+3. In the extracted folder, right-click Prepare-PulseTrend.command and choose Open.
+   If macOS blocks the helper, use System Settings > Privacy & Security > Open Anyway for this helper.
+   Read the prompt and type YES only if this is the app you exported yourself.
+4. The helper adds a local ad-hoc signature to PulseTrend and clears quarantine on this app only.
+   It does not turn off Gatekeeper, provide an Apple developer signature, or notarize the app.
+5. Move PulseTrend.app to your Applications folder and open it.
+   If a PulseTrend app is already there, keep a backup before choosing to replace it.
+
+What is included
+----------------
+The current dashboard, CoinCards, PulseNews, notes/watchlists, NOVA views,
+and the distinct green, red, and amber glow sound cues.
+The dashboard is bundled locally; a development server is not required.
+Market data, charts, and other external services still require an internet connection
+and remain subject to provider access restrictions.
+
+Existing data and credentials
+-----------------------------
+No personal credentials or saved app data are bundled with this export.
+Existing desktop data stays in the same macOS application-data location.
+Browser data does not automatically migrate into the desktop app.
+The current desktop key-backup feature stores credentials locally as unencrypted JSON;
+protect your Mac account and use appropriately scoped exchange credentials.
+
+Sound
+-----
+Keep the speaker enabled. Click or press a key inside PulseTrend to unlock audio.
+Sounds correspond to a current recent signal, not every pulse of the glow animation.
+Mac launch, installed-app audio, and live exchange access have not been tested on a Mac here.
+
+Signing and testing
+-------------------
+These builds are not Apple Developer ID signed or notarized, and they are not App Store packages.
+They were prepared in a non-Mac build environment. Bundle contents and renderer behavior
+can be checked here, but actual Mac installation and launch still require testing on your Mac.
+If launch fails, report the exact macOS message and whether your Mac is Intel or Apple Silicon.
