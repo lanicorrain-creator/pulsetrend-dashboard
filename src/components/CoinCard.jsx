@@ -69,7 +69,8 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
   // Guard: after all hooks so React never sees a different hook count
   if (!ticker) return null
 
-  const up = (ticker.change24h ?? 0) >= 0
+  const hasChange = Number.isFinite(ticker.change24h)
+  const up = hasChange && ticker.change24h >= 0
   const saveNote = (text) => {
     const trimmed = text.trim()
     setNoteText(trimmed)
@@ -251,9 +252,9 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
       <div className="mb-4 flex items-end justify-between">
         <div>
           <p className="text-white font-bold text-2xl">${ticker.price > 0 ? fmtPrice(ticker.price) : '—'}</p>
-          <div className={`flex items-center gap-1 text-sm font-medium ${up ? 'text-[#05a70a]' : 'text-[#ff0000]'}`}>
-            {up ? <TrendingUp size={14}/> : <TrendingDown size={14}/>}
-            {up ? '+' : ''}{ticker.change24h.toFixed(2)}%
+          <div className={`flex items-center gap-1 text-sm font-medium ${!hasChange ? 'text-[#888]' : up ? 'text-[#05a70a]' : 'text-[#ff0000]'}`}>
+            {hasChange && (up ? <TrendingUp size={14}/> : <TrendingDown size={14}/>)}
+            {hasChange ? `${up ? '+' : ''}${ticker.change24h.toFixed(2)}%` : '—'}
           </div>
         </div>
         {sig?.sparkline && sig.sparkline.length > 1 && <Sparkline data={sig.sparkline} up={up} />}

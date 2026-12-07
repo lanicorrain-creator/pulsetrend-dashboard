@@ -1,5 +1,6 @@
 import * as bybit from './bybit.js'
 import * as okx from './okx.js'
+import { isRetryableMarketError } from './marketRetry.js'
 
 const PRIORITY = ['BTCUSDT', 'ETHUSDT', 'XRPUSDT', 'BNBUSDT', 'SOLUSDT',
   'DOGEUSDT', 'ADAUSDT', 'TRXUSDT', 'AVAXUSDT', 'LINKUSDT', 'SUIUSDT',
@@ -31,9 +32,12 @@ export function createMarketData(providers = [{ name: 'Bybit', api: bybit }, { n
             selected = provider
             listeners.forEach(listener => listener())
             return provider
-          } catch (error) { failures.push(`${provider.name}: ${error.message}`) }
+          } catch (error) { failures.push({ name: provider.name, error }) }
         }
-        throw new Error(`Public market data unavailable. ${failures.join(' • ')}`)
+        throw Object.assign(new Error(`Public market data unavailable. ${failures.map(f => `${f.name}: ${f.error.message}`).join(' • ')}`), {
+          retryAt: Math.max(0, ...failures.map(f => f.error.retryAt || 0)),
+          retryable: failures.some(f => isRetryableMarketError(f.error)),
+        })
       })().finally(() => { pending = null })
     }
     return pending

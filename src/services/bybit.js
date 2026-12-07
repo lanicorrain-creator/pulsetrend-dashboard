@@ -6,19 +6,12 @@ import { hmacSha256Hex } from './hmac.js'
 import { getCryptoLinearSymbols } from './bybitUniverse.js'
 import { aggregateCandles, createCandleLoader, SYNTHETIC_INTERVALS } from './candleHistory.js'
 
+import { createBybitPublicGet } from './bybitPublic.js'
+
 const BASE = 'https://api.bybit.com'
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
-
-async function get(path, params = {}) {
-  const url = new URL(BASE + path)
-  Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v))
-  const res = await fetch(url.toString(), { signal: AbortSignal.timeout(20_000) })
-  if (!res.ok) throw new Error(`Bybit API error: ${res.status}`)
-  const data = await res.json()
-  if (data.retCode !== 0) throw new Error(`Bybit error: ${data.retMsg}`)
-  return data.result
-}
+// Shared pacing and cooldown apply only to read-only market requests.
+const get = createBybitPublicGet()
 
 // ── HMAC-SHA256 signing for authenticated endpoints ──────────────────────────
 

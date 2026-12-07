@@ -16,6 +16,8 @@ import { calcSignals, calcVwap, calcCurrentTrendEmas, calcRocketRegime, calcTren
 import { calculateOverallScore } from './services/overallScore'
 import { getSignalAlertType, getSignalKey, isSignalGlowActive, resolveAudioContext, scheduleSignalSound, SIGNAL_GLOW_WINDOW_MS, signalTimeMs } from './services/signalAlerts'
 import { T } from './i18n'
+import { isRetryableMarketError } from './services/marketRetry.js'
+import { useMarketRetry } from './hooks/useMarketRetry.js'
 
 const TF_BASE = '5'   // 5m — main signals on cards
 const TF_HTF  = '60'  // 1h — structure reference
@@ -56,6 +58,12 @@ function Dashboard() {
   const [marketSource, setMarketSource] = useState(getMarketSource)
   useEffect(() => subscribeMarketSource(() => setMarketSource(getMarketSource())), [])
   const [historyProgress, setHistoryProgress] = useState(null)
+  const [marketRetryFailure, setMarketRetryFailure] = useState(null)
+  const [watchRetryFailure, setWatchRetryFailure] = useState(null)
+  const marketRetryRef = useRef(null)
+  const watchRetryRef = useRef(null)
+  useEffect(() => { marketRetryRef.current = marketRetryFailure }, [marketRetryFailure])
+  useEffect(() => { watchRetryRef.current = watchRetryFailure }, [watchRetryFailure])
   const [sortMode,   setSortMode]   = useState('marketcap') // marketcap | volume | gainers | losers | freshtrend | scorescan | watchlist
   const [dropOpen,   setDropOpen]   = useState(false)
   const [scanProgress, setScanProgress] = useState(null)
@@ -364,7 +372,7 @@ function Dashboard() {
 
   const fetchAll = useCallback(async () => {
     const fetchId = ++marketFetchIdRef.current
-    if (sortMode === 'watchlist') { marketRunningRef.current = 0; setLoading(false); return }
+    if (sortMode === 'watchlist') { marketRunningRef.current = 0; setLoading(false); setError(null); setMarketRetryFailure(null); return }
     marketRunningRef.current = fetchId
     setHistoryProgress(null)
     setLoading(true)
@@ -383,6 +391,7 @@ function Dashboard() {
         detectNewSignals(freshCards)
         setConnected(true)
         setLastUpdate(new Date())
+        setMarketRetryFailure(null)
         return
       }
 
@@ -400,6 +409,7 @@ function Dashboard() {
         setCoinData(scoreRows)
         setConnected(true)
         setLastUpdate(new Date())
+        setMarketRetryFailure(null)
         return
       }
 
@@ -470,7 +480,7 @@ function Dashboard() {
             }
             return { ticker, signal: sig, klines: { k1m: klines1m, k3m: klines3m, k5m: klines5m, k15m: klines15m, k30m: klines30m, k1h: klines1h, k3h: klines3h, k4h: klines4h, k8h: k8hData, k1d: klines1d }, htfVwaps, crossEmas }
           } catch (signalError) {
-            return { ticker, signal: null, signalError: signalError.message }
+            return { ticker, signal: null, signalError: signalError.message, signalFailure: signalError }
           }
       }
       // Bound downloads so the first cards finish instead of ten long histories competing.
@@ -497,15 +507,19 @@ function Dashboard() {
       if (btcInList) btcRocket = btcInList.signal.rocketRegime
       // Persist non-zero value so rocket never flashes grey between refreshes
       if (btcRocket !== 0) setBtcRocketState(btcRocket)
-      if (!withSignals.some(d => d.signal)) throw new Error(withSignals[0]?.signalError || 'No signals could be loaded')
+      if (!withSignals.some(d => d.signal)) throw withSignals[0]?.signalFailure || new Error('No signals could be loaded')
       const finalData = withSignals.map(d => ({ ...d, btcRocket }))
       setCoinData(finalData)
       if (sortMode === 'marketcap') marketCapDataRef.current = finalData
       detectNewSignals(finalData)
       setLastUpdate(new Date())
+      const failedCard = withSignals.find(d => d.signalFailure && isRetryableMarketError(d.signalFailure))
+      setMarketRetryFailure(failedCard?.signalFailure || null)
+      if (failedCard) setError(failedCard.signalError)
     } catch (e) {
       if (marketFetchIdRef.current === fetchId) {
         setError(e.message)
+        setMarketRetryFailure(isRetryableMarketError(e) ? e : null)
         setConnected(false)
       }
     } finally {
@@ -513,10 +527,12 @@ function Dashboard() {
     }
   }, [sortMode, detectNewSignals])
 
+  const marketRetrySeconds = useMarketRetry(marketRetryFailure, loading, fetchAll, sortMode)
+
   useEffect(() => {
     fetchAll()
     const refreshInterval = sortMode === 'freshtrend' || sortMode === 'scorescan' ? 5 * 60_000 : 60_000
-    intervalRef.current = setInterval(() => { if (!marketRunningRef.current) fetchAll() }, refreshInterval)
+    intervalRef.current = setInterval(() => { if (!marketRunningRef.current && !marketRetryRef.current) fetchAll() }, refreshInterval)
     return () => clearInterval(intervalRef.current)
   }, [fetchAll, sortMode])
 
@@ -558,24 +574,28 @@ function Dashboard() {
 
   const fetchWatchlist = useCallback(async () => {
     const requestId = ++watchFetchIdRef.current
-    if (watchlist.length === 0) { setWatchlistData([]); watchRunningRef.current = false; setWatchlistLoading(false); return }
+    if (watchlist.length === 0) { setWatchRetryFailure(null); setWatchlistData([]); watchRunningRef.current = false; setWatchlistLoading(false); return }
     watchRunningRef.current = true
     setWatchlistLoading(true)
     try {
-      const results = await Promise.all(watchlist.map(sym => fetchCoinSignal(sym).catch(error => ({ ticker: { symbol: sym, source: getMarketSource(), price: 0 }, signal: null, signalError: error.message }))))
+      const results = await Promise.all(watchlist.map(sym => fetchCoinSignal(sym).catch(error => ({ ticker: { symbol: sym, source: getMarketSource(), price: 0 }, signal: null, signalError: error.message, signalFailure: error }))))
       if (watchFetchIdRef.current !== requestId) return
       const filtered = results.filter(Boolean)
       setWatchlistData(filtered)
+      const failedCard = filtered.find(d => d.signalFailure && isRetryableMarketError(d.signalFailure))
+      setWatchRetryFailure(failedCard?.signalFailure || null)
       detectNewSignals(filtered)
     } finally {
       if (watchFetchIdRef.current === requestId) { setWatchlistLoading(false); watchRunningRef.current = false }
     }
   }, [watchlist, fetchCoinSignal, detectNewSignals])
 
+  const watchRetrySeconds = useMarketRetry(watchRetryFailure, watchlistLoading, fetchWatchlist, watchlist.join('|'))
+
   useEffect(() => {
     fetchWatchlist()
     clearInterval(watchIntervalRef.current)
-    watchIntervalRef.current = setInterval(() => { if (!watchRunningRef.current) fetchWatchlist() }, 60_000)
+    watchIntervalRef.current = setInterval(() => { if (!watchRunningRef.current && !watchRetryRef.current) fetchWatchlist() }, 60_000)
     return () => clearInterval(watchIntervalRef.current)
   }, [fetchWatchlist])
 
@@ -861,8 +881,14 @@ function Dashboard() {
 
         {error && (
           <div className="bg-[#ff000011] border border-[#ff000033] rounded-xl p-4 text-[#ff6666] text-sm flex items-center gap-2">
-            <WifiOff size={16} /> {error} — {t.checkConnection}
+            <WifiOff size={16} /> {error}{marketRetrySeconds == null ? ` — ${t.checkConnection}` : ''}
           </div>
+        )}
+
+        {(sortMode === 'watchlist' ? watchRetrySeconds : marketRetrySeconds) != null && (
+          <p role="status" className="rounded-xl border border-[#f59e0b33] bg-[#f59e0b0a] px-4 py-3 text-sm text-[#d99a2b]">
+            {t.marketAutoRetry(sortMode === 'watchlist' ? watchRetrySeconds : marketRetrySeconds)}
+          </p>
         )}
 
         {(marketCapDataRef.current.length > 0 || (sortMode === 'watchlist' && watchlistData.length > 0)) && (
