@@ -23,7 +23,13 @@ async function publicGet(path, params) {
       continue
     }
     if (!response.ok || body?.code !== '0' || !Array.isArray(body.data)) {
-      throw new Error(`OKX market data unavailable: ${body?.msg || response.status}`)
+      const limited = response.status === 429 || body?.code === '50011'
+      const retryAfter = Number(response.headers.get('Retry-After')) || 0
+      throw Object.assign(new Error(`OKX market data unavailable: ${body?.msg || response.status}`), {
+        code: body?.code || response.status,
+        retryable: limited || response.status >= 500,
+        ...(limited ? { retryAt: Date.now() + Math.max(30_000, retryAfter * 1000) } : {}),
+      })
     }
     return body.data
   }

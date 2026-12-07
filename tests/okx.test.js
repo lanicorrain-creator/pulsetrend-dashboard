@@ -62,3 +62,19 @@ test('OKX paginates public history at 300, uses base volume, and aggregates 3h/8
     await assert.rejects(getKlines('AAPLUSDT'), /not an active OKX crypto/)
   } finally { globalThis.fetch = original }
 })
+
+test('OKX final rate-limit error preserves its code and retry deadline for resumable scanners', async () => {
+  const original = globalThis.fetch
+  let candles = 0
+  globalThis.fetch = async input => {
+    const url = new URL(input)
+    if (url.pathname.endsWith('/instruments')) return new Response(JSON.stringify({ code: '0', data: [instrument] }))
+    candles++
+    return new Response(JSON.stringify({ code: '50011', msg: 'Requests too frequent.', data: [] }), { headers: { 'Retry-After': '45' } })
+  }
+  try {
+    const api = await import('../src/services/okx.js?scan-rate-test')
+    await assert.rejects(api.getKlines('BTCUSDT', '5', 260), error => error.code === '50011' && error.retryable === true && error.retryAt >= Date.now() + 44000)
+    assert.equal(candles, 3)
+  } finally { globalThis.fetch = original }
+})

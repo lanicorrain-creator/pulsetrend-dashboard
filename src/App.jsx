@@ -384,7 +384,7 @@ function Dashboard() {
         setScanProgress({ phase: 'starting', scanned: 0, total: 0, matches: 0, failures: 0 })
         const freshCards = await scanFreshTrends((progress) => {
           if (marketFetchIdRef.current === fetchId) setScanProgress(progress)
-        })
+        }, () => marketFetchIdRef.current !== fetchId)
         if (marketFetchIdRef.current !== fetchId) return
 
         setCoinData(freshCards)
@@ -921,7 +921,17 @@ function Dashboard() {
                     ].map(opt => (
                       <button
                         key={opt.key}
-                        onClick={() => { setSortMode(opt.key); setDropOpen(false) }}
+                        onClick={() => {
+                          // Different views use different row shapes. Clear scan rows
+                          // in the same render as the view change, not in a later effect.
+                          if (opt.key !== sortMode && [opt.key, sortMode].some(mode => mode === 'freshtrend' || mode === 'scorescan')) {
+                            setCoinData([])
+                            setScanProgress(null)
+                            setLoading(true)
+                          }
+                          setSortMode(opt.key)
+                          setDropOpen(false)
+                        }}
                         className={`w-full text-left px-4 py-2.5 text-sm transition-colors ${sortMode === opt.key ? 'text-[#05a70a] bg-[#05a70a11]' : 'text-[#888] hover:text-white hover:bg-[#1a1a1a]'}`}
                       >
                         {opt.label}
@@ -964,16 +974,19 @@ function Dashboard() {
                       ? t.scoreScanStarting
                       : scanProgress.phase === 'scanning'
                         ? t.scoreScanScanning(scanProgress.scanned, scanProgress.total, scanProgress.bullish, scanProgress.bearish)
-                        : t.scoreScanComplete(scanProgress.total, scanProgress.bullish, scanProgress.bearish)
+                        : t.scoreScanComplete(scanProgress.total, scanProgress.bullish, scanProgress.bearish, scanProgress.failures)
                     : scanProgress.phase === 'starting'
                       ? t.freshTrendStarting
                       : scanProgress.phase === 'scanning'
                         ? t.freshTrendScanning(scanProgress.scanned, scanProgress.total, scanProgress.matches)
                         : scanProgress.phase === 'loading'
                           ? t.freshTrendLoading(scanProgress.loaded, scanProgress.matches)
-                          : t.freshTrendComplete(scanProgress.total, scanProgress.matches)}
+                          : t.freshTrendComplete(scanProgress.total, scanProgress.matches, scanProgress.failures)}
                 </p>
               </div>
+              {scanProgress.retryInSeconds > 0 && (
+                <p role="status" className="mt-2 text-xs text-[#d99a2b]">{t.scanQueueRetry(scanProgress.retryInSeconds, scanProgress.remaining)}</p>
+              )}
               {scanProgress.phase !== 'complete' && (
                 <div className="mt-3 h-1 overflow-hidden rounded-full bg-[#1d1d1d]">
                   <div
@@ -986,11 +999,14 @@ function Dashboard() {
                   />
                 </div>
               )}
+              {scanProgress.failureReason && (
+                <p className="mt-2 text-[9px] text-[#a66]">{t.scanFailureReason(scanProgress.failureReason)}</p>
+              )}
               {(scanProgress.failures > 0 || scanProgress.cardFailures > 0) && (
                 <p className="mt-2 text-[9px] text-[#a66]">
                   {sortMode === 'scorescan'
                     ? t.scoreScanFailures(scanProgress.failures || 0)
-                    : t.freshTrendFailures((scanProgress.failures || 0) + (scanProgress.cardFailures || 0))}
+                    : t.freshTrendFailures(scanProgress.failures || 0, scanProgress.cardFailures || 0)}
                 </p>
               )}
             </div>

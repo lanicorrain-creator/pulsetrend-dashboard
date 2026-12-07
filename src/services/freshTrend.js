@@ -1,4 +1,4 @@
-import { getAllLinearTickers, getKlines } from './marketData'
+import { getAllLinearTickers, getKlines } from './marketData.js'
 import {
   calcCurrentTrendEmas,
   calcPriceActionDuration,
@@ -6,7 +6,9 @@ import {
   calcSignals,
   calcTrendDuration,
   calcVwap,
-} from './signals'
+} from './signals.js'
+
+import { firstScanFailure, mapScanQueue } from './scanQueue.js'
 
 export const FRESH_TREND_MAX_MS = 15 * 60 * 1000
 
@@ -30,37 +32,13 @@ async function getScanKlines(...args) {
   return getKlines(...args)
 }
 
-async function mapWithConcurrency(items, concurrency, worker, onSettled) {
-  const results = new Array(items.length)
-  let nextIndex = 0
-
-  async function runWorker() {
-    while (true) {
-      const index = nextIndex++
-      if (index >= items.length) return
-
-      try {
-        results[index] = await worker(items[index], index)
-      } catch (error) {
-        results[index] = { error }
-      } finally {
-        onSettled?.(results[index], index)
-      }
-    }
-  }
-
-  await Promise.all(
-    Array.from({ length: Math.min(concurrency, items.length) }, () => runWorker()),
-  )
-  return results
-}
-
 async function inspectTicker(ticker) {
   const [k1m, k5m] = await Promise.all([
     getScanKlines(ticker.symbol, '1', SCAN_CANDLE_LIMIT),
     getScanKlines(ticker.symbol, '5', SCAN_CANDLE_LIMIT),
   ])
   const trendDurationMs = calcTrendDuration(k1m, k5m)
+  if (trendDurationMs == null) throw Object.assign(new Error(`Not enough candle history to calculate trend for ${ticker.symbol}`), { retryable: false })
   return { ticker, k1m, k5m, trendDurationMs }
 }
 
@@ -123,17 +101,18 @@ async function buildCoinCardData(candidate) {
 
 /**
  * Scan every eligible crypto USDT perpetual and fully hydrate only sub-15-minute matches.
- * Failed symbols are counted and excluded; they are never interpreted as matches.
+ * Transient failures pause and retry; genuinely unavailable symbols are never interpreted as matches.
  */
-export async function scanFreshTrends(onProgress) {
+export async function scanFreshTrends(onProgress, isCancelled) {
   const tickers = await getAllLinearTickers()
+  if (isCancelled?.()) return []
   let scanned = 0
   let scanFailures = 0
   let matches = 0
 
   onProgress?.({ phase: 'scanning', scanned, total: tickers.length, matches, failures: scanFailures })
 
-  const inspected = await mapWithConcurrency(
+  const inspected = await mapScanQueue(
     tickers,
     SCAN_CONCURRENCY,
     inspectTicker,
@@ -143,7 +122,10 @@ export async function scanFreshTrends(onProgress) {
       else if (result?.trendDurationMs != null && result.trendDurationMs < FRESH_TREND_MAX_MS) matches += 1
       onProgress?.({ phase: 'scanning', scanned, total: tickers.length, matches, failures: scanFailures })
     },
+    isCancelled,
+    waiting => onProgress?.({ phase: 'scanning', scanned, total: tickers.length, matches, failures: scanFailures, ...waiting }),
   )
+  if (isCancelled?.()) return []
 
   const candidates = inspected
     .filter(result => !result?.error && result?.trendDurationMs != null && result.trendDurationMs < FRESH_TREND_MAX_MS)
@@ -156,7 +138,7 @@ export async function scanFreshTrends(onProgress) {
     loaded, failures: scanFailures, cardFailures,
   })
 
-  const hydrated = await mapWithConcurrency(
+  const hydrated = await mapScanQueue(
     candidates,
     CARD_CONCURRENCY,
     buildCoinCardData,
@@ -168,8 +150,11 @@ export async function scanFreshTrends(onProgress) {
         loaded, failures: scanFailures, cardFailures,
       })
     },
+    isCancelled,
+    waiting => onProgress?.({ phase: 'loading', scanned, total: tickers.length, matches: candidates.length, loaded, failures: scanFailures, cardFailures, ...waiting }),
   )
 
+  if (isCancelled?.()) return []
   const cards = hydrated
     .filter(result => !result?.error)
     .sort((a, b) => a.signal.trendDurationMs - b.signal.trendDurationMs)
@@ -177,6 +162,7 @@ export async function scanFreshTrends(onProgress) {
   onProgress?.({
     phase: 'complete', scanned, total: tickers.length, matches: cards.length,
     loaded, failures: scanFailures, cardFailures,
+    failureReason: firstScanFailure(inspected)?.message || firstScanFailure(hydrated)?.message,
   })
   return cards
 }

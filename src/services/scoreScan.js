@@ -1,6 +1,8 @@
-import { getAllLinearTickers, getKlines } from './marketData'
-import { calcCurrentTrendEmas, calcPriceActionDuration, calcSignals, calcTrendDuration } from './signals'
-import { calculateOverallScore, isDirectionalOverallScore } from './overallScore'
+import { getAllLinearTickers, getKlines } from './marketData.js'
+import { calcCurrentTrendEmas, calcPriceActionDuration, calcSignals, calcTrendDuration } from './signals.js'
+import { calculateOverallScore, isDirectionalOverallScore } from './overallScore.js'
+
+import { firstScanFailure, mapScanQueue } from './scanQueue.js'
 
 // EMA-200 needs substantially more than 260 bars to converge. A 1000-bar
 // page closely matches the longer coin-card histories without adding requests.
@@ -25,31 +27,6 @@ async function getScanKlines(...args) {
   return getKlines(...args)
 }
 
-async function mapWithConcurrency(items, concurrency, worker, onSettled, isCancelled) {
-  const results = new Array(items.length)
-  let nextIndex = 0
-
-  async function runWorker() {
-    while (!isCancelled?.()) {
-      const index = nextIndex++
-      if (index >= items.length) return
-
-      try {
-        results[index] = await worker(items[index])
-      } catch (error) {
-        results[index] = { error }
-      } finally {
-        onSettled?.(results[index])
-      }
-    }
-  }
-
-  await Promise.all(
-    Array.from({ length: Math.min(concurrency, items.length) }, () => runWorker()),
-  )
-  return results
-}
-
 async function scoreTicker(ticker) {
   const [k1m, k5m, k1h] = await Promise.all([
     getScanKlines(ticker.symbol, '1', SCAN_CANDLE_LIMIT),
@@ -60,7 +37,7 @@ async function scoreTicker(ticker) {
   const crossEmas = calcCurrentTrendEmas(k1m, k5m)
   const signal = calcSignals(k5m, '5', null, crossEmas)
   const hourlySignal = calcSignals(k1h, '60')
-  if (!signal || !hourlySignal) throw new Error(`Unable to calculate score for ${ticker.symbol}`)
+  if (!signal || !hourlySignal) throw Object.assign(new Error(`Not enough candle history to calculate score for ${ticker.symbol}`), { retryable: false })
 
   const scoreSignal = {
     symbol: ticker.symbol,
@@ -187,6 +164,8 @@ export async function scanMarketSnapshot(onProgress, isCancelled, options = {}) 
   let failures = 0
   let bullish = 0
   let bearish = 0
+  let failureReason
+  let retryState = {}
 
   const report = phase => onProgress?.({
     phase,
@@ -196,29 +175,33 @@ export async function scanMarketSnapshot(onProgress, isCancelled, options = {}) 
     bullish,
     bearish,
     failures,
+    failureReason,
+    ...retryState,
   })
 
   report('scanning')
-  const inspected = await mapWithConcurrency(
+  const inspected = await mapScanQueue(
     tickers,
     SCAN_CONCURRENCY,
     scoreTicker,
     result => {
       scanned += 1
-      if (result?.error) failures += 1
+      if (result?.error) { failures += 1; failureReason ||= result.error.message }
       else if (result?.scoreClassification === 'bullish') bullish += 1
       else if (result?.scoreClassification === 'bearish') bearish += 1
       report('scanning')
     },
     isCancelled,
+    waiting => { retryState = waiting; report('scanning') },
   )
 
   if (isCancelled?.()) return null
 
   const rows = inspected.filter(result => result && !result.error)
-  if (!rows.length) throw new Error('No market signals could be calculated. Please retry the public feed.')
+  if (!rows.length) throw firstScanFailure(inspected) || new Error('No market signals could be calculated. Please retry the public feed.')
   const snapshot = buildSnapshot(rows, tickers.length, failures)
-  cachedSnapshot = snapshot
+  // Never cache a partial scan as if the missing symbols had been covered.
+  if (!failures) cachedSnapshot = snapshot
   report('complete')
   return snapshot
 }
