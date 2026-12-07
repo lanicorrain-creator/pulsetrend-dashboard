@@ -9,7 +9,7 @@ import SentimentBar from './components/SentimentBar'
 import SearchPanel from './components/SearchPanel'
 import HitRunBot from './components/HitRunBot'
 import { ChevronDown } from 'lucide-react'
-import { getTopCoins, getTopCoinsByVolume, getBiggestGainers, getBiggestLosers, getKlines, searchFutures, getTicker } from './services/bybit'
+import { getTopCoins, getTopCoinsByVolume, getBiggestGainers, getBiggestLosers, getKlines, searchFutures, getTicker, getMarketSource, subscribeMarketSource } from './services/marketData'
 import { scanFreshTrends } from './services/freshTrend'
 import { scanOverallScores } from './services/scoreScan'
 import { calcSignals, calcVwap, calcCurrentTrendEmas, calcRocketRegime, calcTrendDuration, calcPriceActionDuration } from './services/signals'
@@ -53,6 +53,9 @@ function Dashboard() {
   const [lastUpdate, setLastUpdate] = useState(null)
   const [error,      setError]      = useState(null)
   const [connected,  setConnected]  = useState(false)
+  const [marketSource, setMarketSource] = useState(getMarketSource)
+  useEffect(() => subscribeMarketSource(() => setMarketSource(getMarketSource())), [])
+  const [historyProgress, setHistoryProgress] = useState(null)
   const [sortMode,   setSortMode]   = useState('marketcap') // marketcap | volume | gainers | losers | freshtrend | scorescan | watchlist
   const [dropOpen,   setDropOpen]   = useState(false)
   const [scanProgress, setScanProgress] = useState(null)
@@ -194,7 +197,12 @@ function Dashboard() {
   const watchSearchRef = useRef(null)
   const intervalRef = useRef(null)
   const marketFetchIdRef = useRef(0)
+  const marketRunningRef = useRef(0)
+  const watchRunningRef = useRef(false)
+  const watchFetchIdRef = useRef(0)
   const marketCapDataRef = useRef([])
+  const coinDataRef = useRef([])
+  useEffect(() => { coinDataRef.current = coinData }, [coinData])
   const watchIntervalRef = useRef(null)
 
   // On startup: restore keys from file backup if localStorage is missing them (e.g. after reinstall)
@@ -356,7 +364,9 @@ function Dashboard() {
 
   const fetchAll = useCallback(async () => {
     const fetchId = ++marketFetchIdRef.current
-    if (sortMode === 'watchlist') return  // also invalidates any in-flight market scan
+    if (sortMode === 'watchlist') { marketRunningRef.current = 0; setLoading(false); return }
+    marketRunningRef.current = fetchId
+    setHistoryProgress(null)
     setLoading(true)
     setError(null)
 
@@ -397,15 +407,22 @@ function Dashboard() {
       const fetchMap = { marketcap: getTopCoins, volume: getTopCoinsByVolume, gainers: getBiggestGainers, losers: getBiggestLosers }
       const tickers = await (fetchMap[sortMode] || getTopCoins)(10)
       if (marketFetchIdRef.current !== fetchId) return
-      setConnected(true)
-
+      // Show prices immediately; each completed history replaces its own card.
+      const previousCards = new Map(coinDataRef.current.map(d => [d.ticker?.symbol, d]))
+      const progressive = tickers.map(ticker => {
+        const previous = previousCards.get(ticker.symbol)
+        return previous?.ticker?.source === ticker.source ? { ...previous, ticker } : { ticker, signal: null }
+      })
+      setCoinData([...progressive])
+      setHistoryProgress({ loaded: 0, total: tickers.length })
+      let completed = 0
+      let nextTicker = 0
       let btcRocket = 0
 
-      const withSignals = await Promise.all(
-        tickers.map(async (ticker) => {
+      const buildCard = async (ticker) => {
           try {
             // Fetch all required timeframes in parallel (including 1m for candle color)
-            // k3m at 17280 = 60 days (used by Kite+Goose backtest). k1m at 2880 for EMA200 warmup.
+            // k3m at 17280 retains the existing Kite+Goose backtest window. k1m at 2880 for EMA200 warmup.
             // k5m at 17280 = 60 days. HTF bars scaled to match 60-day window.
             const [klines1m, klines3m, klines5m, klines15m, klines30m, klines1h, klines3h, klines4h, klines8h, klines1d] = await Promise.all([
               getKlines(ticker.symbol, '1',    2880),
@@ -419,19 +436,7 @@ function Dashboard() {
               getKlines(ticker.symbol, '480',  200),
               getKlines(ticker.symbol, 'D',    200),
             ])
-            // Build synthetic 8H candles from 4H if Bybit didn't return 8H data
-            let k8hData = klines8h
-            if ((!klines8h || klines8h.length === 0) && klines4h && klines4h.length >= 2) {
-              k8hData = []
-              for (let j = 0; j + 1 < klines4h.length; j += 2) {
-                const a = klines4h[j], b = klines4h[j + 1]
-                k8hData.push({
-                  time: a.time, open: a.open, close: b.close,
-                  high: Math.max(a.high, b.high), low: Math.min(a.low, b.low),
-                  volume: a.volume + b.volume,
-                })
-              }
-            }
+            const k8hData = klines8h
             // Compute per-TF vwap values for structure confluence
             const htfVwaps = {
               v30:   calcVwap(klines30m),
@@ -450,6 +455,7 @@ function Dashboard() {
               k1m: klines1m, k5m: klines5m, k30m: klines30m, k1h: klines1h,
               k3h: klines3h, k4h: klines4h, k8h: k8hData, k1d: klines1d,
             })
+            if (!sig || !sig1h) throw new Error(`Unable to calculate signals for ${ticker.symbol}`)
             if (sig) {
               sig.symbol = ticker.symbol
               sig.htfBullishStructure = sig1h?.bullishStructure ?? false
@@ -463,11 +469,26 @@ function Dashboard() {
               sig.priceAction         = calcPriceActionDuration(klines1m)
             }
             return { ticker, signal: sig, klines: { k1m: klines1m, k3m: klines3m, k5m: klines5m, k15m: klines15m, k30m: klines30m, k1h: klines1h, k3h: klines3h, k4h: klines4h, k8h: k8hData, k1d: klines1d }, htfVwaps, crossEmas }
-          } catch {
-            return { ticker, signal: null }
+          } catch (signalError) {
+            return { ticker, signal: null, signalError: signalError.message }
           }
-        })
-      )
+      }
+      // Bound downloads so the first cards finish instead of ten long histories competing.
+      const withSignals = new Array(tickers.length)
+      await Promise.all(Array.from({ length: Math.min(3, tickers.length) }, async () => {
+        while (marketFetchIdRef.current === fetchId) {
+          const index = nextTicker++
+          if (index >= tickers.length) return
+          const card = await buildCard(tickers[index])
+          withSignals[index] = card
+          if (marketFetchIdRef.current !== fetchId) return
+          progressive[index] = card
+          completed += 1
+          setCoinData([...progressive])
+          setHistoryProgress({ loaded: completed, total: tickers.length })
+          if (card.signal) { setConnected(true); detectNewSignals([card]) }
+        }
+      }))
 
       if (marketFetchIdRef.current !== fetchId) return
 
@@ -476,6 +497,7 @@ function Dashboard() {
       if (btcInList) btcRocket = btcInList.signal.rocketRegime
       // Persist non-zero value so rocket never flashes grey between refreshes
       if (btcRocket !== 0) setBtcRocketState(btcRocket)
+      if (!withSignals.some(d => d.signal)) throw new Error(withSignals[0]?.signalError || 'No signals could be loaded')
       const finalData = withSignals.map(d => ({ ...d, btcRocket }))
       setCoinData(finalData)
       if (sortMode === 'marketcap') marketCapDataRef.current = finalData
@@ -487,14 +509,14 @@ function Dashboard() {
         setConnected(false)
       }
     } finally {
-      if (marketFetchIdRef.current === fetchId) setLoading(false)
+      if (marketFetchIdRef.current === fetchId) { setLoading(false); marketRunningRef.current = 0 }
     }
   }, [sortMode, detectNewSignals])
 
   useEffect(() => {
     fetchAll()
     const refreshInterval = sortMode === 'freshtrend' || sortMode === 'scorescan' ? 5 * 60_000 : 60_000
-    intervalRef.current = setInterval(fetchAll, refreshInterval)
+    intervalRef.current = setInterval(() => { if (!marketRunningRef.current) fetchAll() }, refreshInterval)
     return () => clearInterval(intervalRef.current)
   }, [fetchAll, sortMode])
 
@@ -513,14 +535,7 @@ function Dashboard() {
       getKlines(symbol, '480', 200),
       getKlines(symbol, 'D',   200),
     ])
-    let k8hData = klines8h
-    if ((!klines8h || klines8h.length === 0) && klines4h?.length >= 2) {
-      k8hData = []
-      for (let j = 0; j + 1 < klines4h.length; j += 2) {
-        const a = klines4h[j], b = klines4h[j + 1]
-        k8hData.push({ time: a.time, open: a.open, close: b.close, high: Math.max(a.high, b.high), low: Math.min(a.low, b.low), volume: a.volume + b.volume })
-      }
-    }
+    const k8hData = klines8h
     const htfVwaps = { v30: calcVwap(klines30m), v60: calcVwap(klines1h), v180: calcVwap(klines3h), v240: calcVwap(klines4h), v480: calcVwap(k8hData), v1440: calcVwap(klines1d) }
     const crossEmas = calcCurrentTrendEmas(klines1m, klines5m)
     const sig1h = calcSignals(klines1h, TF_HTF,  htfVwaps)
@@ -542,22 +557,25 @@ function Dashboard() {
   }, [])
 
   const fetchWatchlist = useCallback(async () => {
-    if (watchlist.length === 0) { setWatchlistData([]); return }
+    const requestId = ++watchFetchIdRef.current
+    if (watchlist.length === 0) { setWatchlistData([]); watchRunningRef.current = false; setWatchlistLoading(false); return }
+    watchRunningRef.current = true
     setWatchlistLoading(true)
     try {
-      const results = await Promise.all(watchlist.map(sym => fetchCoinSignal(sym).catch(() => null)))
+      const results = await Promise.all(watchlist.map(sym => fetchCoinSignal(sym).catch(error => ({ ticker: { symbol: sym, source: getMarketSource(), price: 0 }, signal: null, signalError: error.message }))))
+      if (watchFetchIdRef.current !== requestId) return
       const filtered = results.filter(Boolean)
       setWatchlistData(filtered)
       detectNewSignals(filtered)
     } finally {
-      setWatchlistLoading(false)
+      if (watchFetchIdRef.current === requestId) { setWatchlistLoading(false); watchRunningRef.current = false }
     }
   }, [watchlist, fetchCoinSignal, detectNewSignals])
 
   useEffect(() => {
     fetchWatchlist()
     clearInterval(watchIntervalRef.current)
-    watchIntervalRef.current = setInterval(fetchWatchlist, 60_000)
+    watchIntervalRef.current = setInterval(() => { if (!watchRunningRef.current) fetchWatchlist() }, 60_000)
     return () => clearInterval(watchIntervalRef.current)
   }, [fetchWatchlist])
 
@@ -634,7 +652,8 @@ function Dashboard() {
             <div className="flex items-center gap-1.5 px-3 py-1.5 bg-[#141414] border border-[#222] rounded-full text-xs">
               <span className={`w-2 h-2 rounded-full ${connected ? 'bg-[#05a70a] live-dot' : 'bg-[#ff0000]'}`} />
               <span className={connected ? 'text-[#05a70a]' : 'text-[#ff0000]'}>
-                {connected ? t.live : t.offline}
+                {connected ? t.live : loading ? t.connecting : t.offline}
+                {marketSource && <span className="ml-1 text-[#888]">· {marketSource}</span>}
               </span>
             </div>
 
@@ -902,6 +921,10 @@ function Dashboard() {
             {(loading || (sortMode === 'watchlist' && watchlistLoading)) && <div className="w-4 h-4 border-2 border-[#05a70a] border-t-transparent rounded-full spin" />}
           </div>
 
+          {loading && historyProgress && (
+            <p role="status" className="text-xs text-[#888]">{t.loadingMarketHistory(historyProgress.loaded, historyProgress.total)}</p>
+          )}
+
           {(sortMode === 'freshtrend' || sortMode === 'scorescan') && scanProgress && (
             <div className="mb-4 rounded-xl border border-[#222] bg-[#111] px-4 py-3">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -1095,7 +1118,7 @@ function Dashboard() {
 
 
         <p className="text-center text-[#222] text-xs pb-2">
-          {t.footerMain}
+          {t.footerMain} {marketSource ? `· ${marketSource}` : ''}
         </p>
         <p className="text-center pb-2">
           <button onClick={() => setShowEasterEgg(true)} className="text-[#1a1a1a] hover:text-[#444] text-[9px] transition-colors duration-300 bg-transparent border-none cursor-pointer">📖</button>

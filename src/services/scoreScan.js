@@ -1,8 +1,8 @@
-import { getAllLinearTickers, getKlines } from './bybit'
+import { getAllLinearTickers, getKlines } from './marketData'
 import { calcCurrentTrendEmas, calcPriceActionDuration, calcSignals, calcTrendDuration } from './signals'
 import { calculateOverallScore, isDirectionalOverallScore } from './overallScore'
 
-// EMA-200 needs substantially more than 260 bars to converge. One full Bybit
+// EMA-200 needs substantially more than 260 bars to converge. A 1000-bar
 // page closely matches the longer coin-card histories without adding requests.
 const SCAN_CANDLE_LIMIT = 1000
 const SCAN_CONCURRENCY = 6
@@ -133,6 +133,8 @@ function buildSnapshot(rows, totalPairs, failures) {
 
   return {
     generatedAt: Date.now(),
+    source: rows[0]?.ticker.source || null,
+    volumeEstimated: rows.some(row => row.ticker.volumeEstimated),
     totalPairs,
     successfulPairs: rows.length,
     failures,
@@ -214,6 +216,7 @@ export async function scanMarketSnapshot(onProgress, isCancelled, options = {}) 
   if (isCancelled?.()) return null
 
   const rows = inspected.filter(result => result && !result.error)
+  if (!rows.length) throw new Error('No market signals could be calculated. Please retry the public feed.')
   const snapshot = buildSnapshot(rows, tickers.length, failures)
   cachedSnapshot = snapshot
   report('complete')
@@ -221,7 +224,7 @@ export async function scanMarketSnapshot(onProgress, isCancelled, options = {}) 
 }
 
 /**
- * Scan every eligible Bybit crypto USDT perpetual and return only bullish/bearish overall
+ * Scan every eligible crypto USDT perpetual and return only bullish/bearish overall
  * scores. Neutral pairs and all candle arrays are discarded.
  */
 export async function scanOverallScores(onProgress, isCancelled) {

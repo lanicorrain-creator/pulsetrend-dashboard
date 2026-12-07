@@ -258,6 +258,8 @@ function buildPrompt(snapshot, lang) {
 
   const facts = {
     measuredAt: new Date(snapshot.generatedAt).toISOString(),
+    exchange: snapshot.source,
+    quoteTurnoverIsEstimated: snapshot.volumeEstimated,
     pairsSuccessfullyScanned: snapshot.successfulPairs,
     failedPairs: snapshot.failures,
     marketCondition: snapshot.bias,
@@ -483,7 +485,7 @@ export default function MarketPulse({
                 <div className="min-w-0">
                   <p className="text-[9px] font-black uppercase tracking-[0.22em] text-[#8a682d]">{t.marketPulseDesk}</p>
                   <h2 id="market-pulse-title" className="truncate text-base font-bold text-white">{t.marketPulseTitle}</h2>
-                  <p className="mt-0.5 text-[10px] text-[#555]">{t.marketPulseSubtitle}</p>
+                  <p className="mt-0.5 text-[10px] text-[#555]">{t.marketPulseSubtitle} {snapshot?.source ? `· ${snapshot.source}` : ''}</p>
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-2">
@@ -653,6 +655,7 @@ export default function MarketPulse({
                     )}
                   </div>
 
+                  {snapshot.volumeEstimated && <p className="text-[9px] text-[#888]">{t.estimatedTurnoverNotice}</p>}
                   {snapshot.failures > 0 && (
                     <p className="text-[9px] text-[#865]">{t.marketPulsePairFailures(snapshot.failures)}</p>
                   )}
@@ -688,7 +691,7 @@ export default function MarketPulse({
       )}
 
       {chartSymbol && (
-        <TradingViewChart symbol={chartSymbol} onClose={() => setChartSymbol(null)} t={t} />
+        <TradingViewChart source={snapshot?.source} symbol={chartSymbol} onClose={() => setChartSymbol(null)} t={t} />
       )}
     </>
   )

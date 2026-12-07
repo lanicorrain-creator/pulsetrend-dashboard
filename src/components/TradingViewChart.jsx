@@ -3,16 +3,16 @@ import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { T as Translations } from '../i18n'
 
-// Maps a Bybit perpetual symbol to TradingView format.
-const toTVSymbol = (symbol) => `BYBIT:${symbol}.P`
+// Keep the embedded futures chart on the same exchange as its signal.
+const toTVSymbol = (symbol, source) => `${source === 'OKX' ? 'OKX' : 'BYBIT'}:${symbol}.P`
 
-export default function TradingViewChart({ symbol, onClose, t: tProp }) {
+export default function TradingViewChart({ symbol, source, onClose, t: tProp }) {
   const t = tProp || Translations.en
   const containerRef = useRef(null)
   const widgetRef = useRef(null)
   const [showGuide, setShowGuide] = useState(false)
 
-  const tvSymbol = toTVSymbol(symbol)
+  const tvSymbol = toTVSymbol(symbol, source)
   const widgetLocale = t === Translations.sl ? 'sl' : 'en'
 
   useEffect(() => {

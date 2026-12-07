@@ -1,4 +1,4 @@
-import { getAllLinearTickers, getKlines } from './bybit'
+import { getAllLinearTickers, getKlines } from './marketData'
 import {
   calcCurrentTrendEmas,
   calcPriceActionDuration,
@@ -55,23 +55,6 @@ async function mapWithConcurrency(items, concurrency, worker, onSettled) {
   return results
 }
 
-function synthesizeEightHour(klines4h) {
-  const candles = []
-  for (let index = 0; index + 1 < klines4h.length; index += 2) {
-    const first = klines4h[index]
-    const second = klines4h[index + 1]
-    candles.push({
-      time: first.time,
-      open: first.open,
-      high: Math.max(first.high, second.high),
-      low: Math.min(first.low, second.low),
-      close: second.close,
-      volume: first.volume + second.volume,
-    })
-  }
-  return candles
-}
-
 async function inspectTicker(ticker) {
   const [k1m, k5m] = await Promise.all([
     getScanKlines(ticker.symbol, '1', SCAN_CANDLE_LIMIT),
@@ -83,7 +66,7 @@ async function inspectTicker(ticker) {
 
 async function buildCoinCardData(candidate) {
   const { ticker } = candidate
-  const [k1m, k5m, k3m, k15m, k30m, k1h, k3h, k4h, k1d] = await Promise.all([
+  const [k1m, k5m, k3m, k15m, k30m, k1h, k3h, k4h, k8h, k1d] = await Promise.all([
     getScanKlines(ticker.symbol, '1', 1000),
     getScanKlines(ticker.symbol, '5', 1000),
     getScanKlines(ticker.symbol, '3', 260),
@@ -92,13 +75,12 @@ async function buildCoinCardData(candidate) {
     getScanKlines(ticker.symbol, '60', 1000),
     getScanKlines(ticker.symbol, '180', 200),
     getScanKlines(ticker.symbol, '240', 200),
+    getScanKlines(ticker.symbol, '480', 200),
     getScanKlines(ticker.symbol, 'D', 200),
   ])
 
   const trendDurationMs = calcTrendDuration(k1m, k5m)
 
-  // Bybit does not expose an 8-hour interval, so derive it from documented 4h candles.
-  const k8h = synthesizeEightHour(k4h)
   const htfVwaps = {
     v30: calcVwap(k30m),
     v60: calcVwap(k1h),
@@ -140,7 +122,7 @@ async function buildCoinCardData(candidate) {
 }
 
 /**
- * Scan every eligible Bybit crypto USDT perpetual and fully hydrate only sub-15-minute matches.
+ * Scan every eligible crypto USDT perpetual and fully hydrate only sub-15-minute matches.
  * Failed symbols are counted and excluded; they are never interpreted as matches.
  */
 export async function scanFreshTrends(onProgress) {

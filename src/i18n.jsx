@@ -20,6 +20,10 @@ export const T = {
     // Header
     live: 'LIVE',
     offline: 'OFFLINE',
+    connecting: 'CONNECTING',
+    signalLoadFailed: 'Signals unavailable',
+    loadingMarketHistory: (loaded, total) => `Loading signal history ${loaded}/${total} · The first load can take a few minutes; cards appear as they finish.`,
+    estimatedTurnoverNotice: 'OKX turnover is estimated from base-currency volume × current price.',
 
     // Sort modes
     topByMarketCap: 'Top 10 by Market Cap',
@@ -27,8 +31,8 @@ export const T = {
     biggestGainers: 'Biggest Gainers',
     biggestLosers: 'Biggest Losers',
     freshTrend: 'Fresh Trend',
-    freshTrendDescription: 'Scans Bybit crypto USDT perpetuals only and shows trends younger than 15 minutes.',
-    freshTrendStarting: 'Loading the Bybit market…',
+    freshTrendDescription: 'Scans crypto USDT perpetuals only and shows trends younger than 15 minutes.',
+    freshTrendStarting: 'Loading the public market feed…',
     freshTrendScanning: (scanned, total, matches) => `Scanning ${scanned} / ${total} coins · ${matches} fresh so far`,
     freshTrendLoading: (loaded, matches) => `Preparing coin cards ${loaded} / ${matches}`,
     freshTrendComplete: (total, matches) => `Scanned ${total} coins · ${matches} fresh trends`,
@@ -40,8 +44,8 @@ export const T = {
     freshTrendAge: 'Trend age',
     freshTrendPrice: 'Price',
     scoreScan: 'Bullish & Bearish Scores',
-    scoreScanDescription: 'Scans Bybit crypto USDT perpetuals only and lists pairs with a bullish or bearish Overall Score.',
-    scoreScanStarting: 'Loading the Bybit market…',
+    scoreScanDescription: 'Scans crypto USDT perpetuals only and lists pairs with a bullish or bearish Overall Score.',
+    scoreScanStarting: 'Loading the public market feed…',
     scoreScanScanning: (scanned, total, bullish, bearish) => `Scanning ${scanned} / ${total} pairs · ${bullish} bullish · ${bearish} bearish`,
     scoreScanComplete: (total, bullish, bearish) => `Scanned ${total} pairs · ${bullish} bullish · ${bearish} bearish`,
     scoreScanFailures: (count) => `${count} pairs could not be scored`,
@@ -57,7 +61,7 @@ export const T = {
     marketPulseButtonTitle: 'Open the latest PulseNews market briefing',
     marketPulseDesk: 'PulseTrend · PulseNews',
     marketPulseTitle: 'PulseNews',
-    marketPulseSubtitle: 'A current technical briefing built only from scanned Bybit crypto USDT perpetual pairs.',
+    marketPulseSubtitle: 'A current technical briefing built only from scanned crypto USDT perpetual pairs.',
     marketPulseScanning: 'Gathering market data…',
     marketPulseScanningHint: 'Checking the latest market conditions. This may take a moment.',
     marketPulseWriting: 'Writing your market briefing…',
@@ -319,7 +323,7 @@ export const T = {
 
 
     // Footer
-    footerMain: 'PulseTrend Dashboard • Bybit Public API • Auto-refreshes every 60s',
+    footerMain: 'PulseTrend Dashboard • Public market feed • Auto-refreshes every 60s',
     footerDisclaimer: 'As a strategic extension of your trading workflow, this assistant provides data-driven insights to optimize analysis within the PulseTrend Indicator ecosystem. Please note: This tool is designed for analytical enhancement and does not constitute financial advice.',
 
     // App.jsx — header tooltips & error messages
@@ -398,7 +402,7 @@ export const T = {
     searchPlaceholder: 'Search symbol e.g. BTC, ETH, SOL...',
     loadingSignalData: 'Loading 5m & 1h signal data...',
     noPairsFound: (q) => `No pairs found for "${q}"`,
-    typeToSearch: 'Type a symbol to search Bybit futures',
+    typeToSearch: 'Type a symbol to search crypto perpetual futures',
     bull1h: '1H 🟢 BULL',
     bear1h: '1H 🔴 BEAR',
 
@@ -438,7 +442,7 @@ export const T = {
     novaLong: 'Long',
     novaShort: 'Short',
     novaNoOpenTrade: 'No open trade — waiting for a signal',
-    novaDataNotice: 'Because Bybit provides limited 1m and 3m history, traditional backtests can be inaccurate. Consider taking profits manually during active sessions and use NOVA as an automated safety net for unexpected volatility while you are offline. This momentum-based system is not recommended for sideways markets; use it only when you expect a meaningful directional move.',
+    novaDataNotice: 'Because exchanges provide limited 1m and 3m history, traditional backtests can be inaccurate. Consider taking profits manually during active sessions and use NOVA as an automated safety net for unexpected volatility while you are offline. This momentum-based system is not recommended for sideways markets; use it only when you expect a meaningful directional move.',
     novaAdded: 'Added to NOVA',
     novaAdd: 'Add to NOVA',
 
@@ -468,7 +472,7 @@ export const T = {
     notFinancialAdvice: 'Not financial advice. DYOR.',
     signOut: 'Sign out',
     fetchingLiveData: (sym) => `Fetching live data for ${sym}...`,
-    couldNotFetch: (sym) => `Could not fetch data for ${sym}. The pair may not exist on Bybit futures.`,
+    couldNotFetch: (sym) => `Could not fetch data for ${sym}. The pair may be unavailable on the current public feed.`,
     aiGatewayUnavailable: 'AI Gateway is unavailable. Please make sure the Nxcode SDK has loaded.',
     aiError: (msg) => `Could not connect to AI: ${msg}`,
     unknownError: 'Unknown error',
@@ -607,6 +611,10 @@ export const T = {
     // Header
     live: 'V ŽIVO',
     offline: 'BREZ POVEZAVE',
+    connecting: 'POVEZOVANJE',
+    signalLoadFailed: 'Signali niso na voljo',
+    loadingMarketHistory: (loaded, total) => `Nalaganje zgodovine signalov ${loaded}/${total} · Prvo nalaganje lahko traja nekaj minut; kartice se prikazujejo sproti.`,
+    estimatedTurnoverNotice: 'Obseg trgovanja OKX je ocenjen iz količine osnovne valute × trenutne cene.',
 
     // Sort modes
     topByMarketCap: '10 največjih po tržni kapitalizaciji',
@@ -614,8 +622,8 @@ export const T = {
     biggestGainers: 'Največje rasti',
     biggestLosers: 'Največji padci',
     freshTrend: 'Sveži trendi',
-    freshTrendDescription: 'Pregleda samo kripto trajne terminske pogodbe USDT na Bybitu in prikaže trende, mlajše od 15 minut.',
-    freshTrendStarting: 'Nalaganje trga Bybit…',
+    freshTrendDescription: 'Pregleda samo kripto trajne terminske pogodbe USDT in prikaže trende, mlajše od 15 minut.',
+    freshTrendStarting: 'Nalaganje javnih tržnih podatkov…',
     freshTrendScanning: (scanned, total, matches) => `Pregledano ${scanned} od ${total} parov · trenutno ${matches} svežih trendov`,
     freshTrendLoading: (loaded, matches) => `Priprava kartic: ${loaded} od ${matches}`,
     freshTrendComplete: (total, matches) => `Pregledano ${total} parov · najdeno ${matches} svežih trendov`,
@@ -627,8 +635,8 @@ export const T = {
     freshTrendAge: 'Starost trenda',
     freshTrendPrice: 'Cena',
     scoreScan: 'Bikovske in medvedje ocene',
-    scoreScanDescription: 'Pregleda samo kripto trajne terminske pogodbe USDT na Bybitu in prikaže pare z bikovsko ali medvedjo skupno oceno.',
-    scoreScanStarting: 'Nalaganje trga Bybit…',
+    scoreScanDescription: 'Pregleda samo kripto trajne terminske pogodbe USDT in prikaže pare z bikovsko ali medvedjo skupno oceno.',
+    scoreScanStarting: 'Nalaganje javnih tržnih podatkov…',
     scoreScanScanning: (scanned, total, bullish, bearish) => `Pregledano ${scanned} od ${total} parov · bikovskih ${bullish} · medvedjih ${bearish}`,
     scoreScanComplete: (total, bullish, bearish) => `Pregledano ${total} parov · bikovskih ${bullish} · medvedjih ${bearish}`,
     scoreScanFailures: (count) => `Število parov, ki jih ni bilo mogoče oceniti: ${count}`,
@@ -644,7 +652,7 @@ export const T = {
     marketPulseButtonTitle: 'Odpri najnovejše tržno poročilo PulseNews',
     marketPulseDesk: 'PulseTrend · PulseNews',
     marketPulseTitle: 'PulseNews',
-    marketPulseSubtitle: 'Aktualno tehnično poročilo samo na podlagi kripto trajnih terminskih pogodb USDT na Bybitu.',
+    marketPulseSubtitle: 'Aktualno tehnično poročilo samo na podlagi kripto trajnih terminskih pogodb USDT.',
     marketPulseScanning: 'Zbiranje tržnih podatkov…',
     marketPulseScanningHint: 'Preverjanje najnovejših tržnih razmer. To lahko traja nekaj trenutkov.',
     marketPulseWriting: 'Priprava tržnega poročila…',
@@ -906,7 +914,7 @@ export const T = {
 
 
     // Footer
-    footerMain: 'PulseTrend nadzorna plošča • Bybit javni API • Samodejno osvežuje vsakih 60 sekund',
+    footerMain: 'PulseTrend nadzorna plošča • Javni tržni podatki • Samodejno osvežuje vsakih 60 sekund',
     footerDisclaimer: 'Kot strateška razširitev vašega trgovalnega poteka dela ta asistent zagotavlja vpoglede na podlagi podatkov za optimizacijo analize v ekosistemu kazalnika PulseTrend. Opomba: To orodje je namenjeno analitičnemu izboljšanju in ne predstavlja finančnega nasveta.',
 
     // App.jsx — header tooltips & error messages
@@ -985,7 +993,7 @@ export const T = {
     searchPlaceholder: 'Iskanje simbola, npr. BTC, ETH, SOL...',
     loadingSignalData: 'Nalaganje 5m in 1h signalnih podatkov...',
     noPairsFound: (q) => `Ni najdenih parov za "${q}"`,
-    typeToSearch: 'Vpiši simbol za iskanje Bybit terminskih pogodb',
+    typeToSearch: 'Vpiši simbol za iskanje kripto trajnih terminskih pogodb',
     bull1h: '1H 🟢 BIK',
     bear1h: '1H 🔴 MEDVED',
 
@@ -1025,7 +1033,7 @@ export const T = {
     novaLong: 'Dolga pozicija',
     novaShort: 'Kratka pozicija',
     novaNoOpenTrade: 'Ni odprte pozicije — čakanje na signal',
-    novaDataNotice: 'Ker Bybit ponuja omejeno zgodovino podatkov za 1- in 3-minutni časovni okvir, so lahko klasični rezultati testiranja za nazaj netočni. Dobiček lahko med aktivnim trgovanjem zapreš ročno, NOVA pa naj služi kot samodejna varnostna mreža ob nepričakovani volatilnosti, ko nisi prisoten. Sistem temelji na momentumu, zato ni primeren za trge brez jasne smeri; uporabi ga le, ko pričakuješ izrazitejše smerno gibanje.',
+    novaDataNotice: 'Ker borze ponujajo omejeno zgodovino podatkov za 1- in 3-minutni časovni okvir, so lahko klasični rezultati testiranja za nazaj netočni. Dobiček lahko med aktivnim trgovanjem zapreš ročno, NOVA pa naj služi kot samodejna varnostna mreža ob nepričakovani volatilnosti, ko nisi prisoten. Sistem temelji na momentumu, zato ni primeren za trge brez jasne smeri; uporabi ga le, ko pričakuješ izrazitejše smerno gibanje.',
     novaAdded: 'Dodano v NOVA',
     novaAdd: 'Dodaj v NOVA',
 
@@ -1055,7 +1063,7 @@ export const T = {
     notFinancialAdvice: 'Ni finančni nasvet. Opravite lastno raziskavo.',
     signOut: 'Odjava',
     fetchingLiveData: (sym) => `Pridobivam podatke v živo za ${sym}...\n`,
-    couldNotFetch: (sym) => `Ni bilo mogoče pridobiti podatkov za ${sym}. Par morda ne obstaja na Bybit terminskih pogodbah.`,
+    couldNotFetch: (sym) => `Ni bilo mogoče pridobiti podatkov za ${sym}. Par morda ni na voljo v trenutnem viru tržnih podatkov.`,
     aiGatewayUnavailable: 'Prehod AI ni na voljo. Preveri, ali je SDK Nxcode naložen.',
     aiError: (msg) => `Povezava z AI ni uspela: ${msg}`,
     unknownError: 'Neznana napaka',

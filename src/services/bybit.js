@@ -4,6 +4,7 @@
 
 import { hmacSha256Hex } from './hmac.js'
 import { getCryptoLinearSymbols } from './bybitUniverse.js'
+import { aggregateCandles, createCandleLoader, SYNTHETIC_INTERVALS } from './candleHistory.js'
 
 const BASE = 'https://api.bybit.com'
 
@@ -12,7 +13,7 @@ const BASE = 'https://api.bybit.com'
 async function get(path, params = {}) {
   const url = new URL(BASE + path)
   Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v))
-  const res = await fetch(url.toString())
+  const res = await fetch(url.toString(), { signal: AbortSignal.timeout(20_000) })
   if (!res.ok) throw new Error(`Bybit API error: ${res.status}`)
   const data = await res.json()
   if (data.retCode !== 0) throw new Error(`Bybit error: ${data.retMsg}`)
@@ -416,64 +417,28 @@ export async function searchFutures(query = '') {
     }))
 }
 
-/** Get OHLCV klines for a symbol. For limit > 1000, paginates automatically. */
+const loadNativeCandles = createCandleLoader(async (symbol, interval, limit, after) => {
+  const result = await get('/v5/market/kline', {
+    category: 'linear', symbol, interval, limit,
+    ...(after == null ? {} : { end: after - 1 }),
+  })
+  return (result.list || []).map(k => ({ time: Number(k[0]), open: Number(k[1]),
+    high: Number(k[2]), low: Number(k[3]), close: Number(k[4]), volume: Number(k[5]) }))
+}, 1000)
+
+/** Public history only. Unsupported 3h/8h intervals are UTC-aligned aggregates. */
 export async function getKlines(symbol, interval = '60', limit = 200) {
+  if (!Number.isInteger(limit) || limit < 1) throw new Error('Candle limit must be a positive integer')
   const cryptoSymbol = await requireCryptoLinearSymbol(symbol)
-
-  if (limit <= 1000) {
-    const result = await get('/v5/market/kline', { category: 'linear', symbol: cryptoSymbol, interval, limit })
-    const raw = (result.list || []).reverse()
-    return raw.map(k => ({
-      time:   parseInt(k[0]),
-      open:   parseFloat(k[1]),
-      high:   parseFloat(k[2]),
-      low:    parseFloat(k[3]),
-      close:  parseFloat(k[4]),
-      volume: parseFloat(k[5]),
-    }))
+  const synthetic = SYNTHETIC_INTERVALS[interval]
+  if (synthetic) {
+    const rows = await getKlines(cryptoSymbol, synthetic.base, limit * synthetic.factor + synthetic.factor)
+    return aggregateCandles(rows, synthetic.period, synthetic.period / synthetic.factor).slice(-limit)
   }
-
-  // Paginate: fetch 1000 at a time, walking backward via `end` param
-  let allCandles = []
-  let end = undefined  // undefined = latest
-  let remaining = limit
-
-  while (remaining > 0) {
-    const batch = Math.min(remaining, 1000)
-    const params = { category: 'linear', symbol: cryptoSymbol, interval, limit: batch }
-    if (end) params.end = end
-    const result = await get('/v5/market/kline', params)
-    const raw = result.list || []
-    if (raw.length === 0) break
-
-    const parsed = raw.map(k => ({
-      time:   parseInt(k[0]),
-      open:   parseFloat(k[1]),
-      high:   parseFloat(k[2]),
-      low:    parseFloat(k[3]),
-      close:  parseFloat(k[4]),
-      volume: parseFloat(k[5]),
-    }))
-
-    // raw is newest-first from Bybit; prepend older data
-    allCandles = [...parsed, ...allCandles]
-    remaining -= raw.length
-
-    if (raw.length < batch) break  // no more data available
-
-    // Next page: end = oldest candle time in this batch - 1ms
-    const oldestTime = parseInt(raw[raw.length - 1][0])
-    end = oldestTime - 1
+  if (!['1', '3', '5', '15', '30', '60', '120', '240', '360', '720', 'D', 'W', 'M'].includes(String(interval))) {
+    throw new Error(`Unsupported candle interval: ${interval}`)
   }
-
-  // Deduplicate by time and sort oldest-first
-  const seen = new Set()
-  const deduped = []
-  for (const c of allCandles) {
-    if (!seen.has(c.time)) { seen.add(c.time); deduped.push(c) }
-  }
-  deduped.sort((a, b) => a.time - b.time)
-  return deduped
+  return loadNativeCandles(cryptoSymbol, interval, limit)
 }
 
 /** Get ticker details for a single crypto-only symbol. */

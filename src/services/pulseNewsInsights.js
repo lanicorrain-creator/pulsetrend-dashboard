@@ -14,6 +14,7 @@ export function summarizePulseSnapshot(snapshot) {
   if (!snapshot) return null
   return {
     generatedAt: snapshot.generatedAt,
+    source: snapshot.source || null,
     bias: normalizePulseBias(snapshot.bias),
     successfulPairs: snapshot.successfulPairs,
     bullishPairs: snapshot.bullishRows?.length || 0,
@@ -26,6 +27,7 @@ export function summarizePulseSnapshot(snapshot) {
 export function comparePulseSnapshots(current, previous) {
   if (!current || !previous || current.generatedAt === previous.generatedAt) return null
 
+  if ((current.source || null) !== (previous.source || null)) return null
   const currentSummary = summarizePulseSnapshot(current)
   const previousBias = normalizePulseBias(previous.bias)
   const previousSymbols = new Set(previous.freshSymbols || [])

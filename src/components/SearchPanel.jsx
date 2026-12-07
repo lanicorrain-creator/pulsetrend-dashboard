@@ -1,6 +1,6 @@
 import { useState, useCallback } from 'react'
 import { Search, X, TrendingUp, TrendingDown } from 'lucide-react'
-import { searchFutures, getKlines, getTicker } from '../services/bybit'
+import { searchFutures, getKlines, getTicker } from '../services/marketData'
 import { calcSignals, calcVwap, calcCurrentTrendEmas, calcTrendDuration, calcPriceActionDuration } from '../services/signals'
 import { T as Translations } from '../i18n'
 
@@ -126,7 +126,7 @@ export default function SearchPanel({ t: tProp }) {
               onClick={() => handleSelect(r.symbol)}
               className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#1a1a1a] transition-colors text-left group"
             >
-              <span className="text-white font-medium text-sm group-hover:text-[#05a70a] transition-colors">{r.symbol}</span>
+              <span className="text-white font-medium text-sm group-hover:text-[#05a70a] transition-colors">{r.symbol} <small className="text-[#888]">{r.source}</small></span>
               <div className="flex items-center gap-3">
                 <span className="text-[#888] text-sm">${fmtPrice(r.price)}</span>
                 <span className={`text-xs font-semibold ${r.change24h >= 0 ? 'text-[#05a70a]' : 'text-[#ff0000]'}`}>

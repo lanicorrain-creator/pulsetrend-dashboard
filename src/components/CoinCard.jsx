@@ -43,7 +43,7 @@ function CoinLogo({ src, symbol }) {
 
 export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
   const t = tProp || Translations.en
-  const { ticker, signal: sig, klines } = data
+  const { ticker, signal: sig, klines, signalError } = data
 
   // ── Hooks must be called unconditionally (Rules of Hooks) ──────────────────
   const [showInfo, setShowInfo] = useState(false)
@@ -182,6 +182,7 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
             >
               {ticker.symbol.replace('USDT', '')}
             </button>
+            {ticker.source && <p className="text-[9px] text-[#888] mt-0.5">{ticker.source} · USDT Perpetual</p>}
             {/* Coin note */}
             <div className="flex items-center gap-1 mt-0.5">
               {!noteEditing && (
@@ -244,12 +245,12 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
       {showTest && klines && <TestStatsPanel symbol={ticker.symbol} klines={klines} onClose={() => setShowTest(false)} onAddToHitrunBot={onAddToHitrunBot} t={t} />}
 
       {/* ── TradingView Chart Modal ── */}
-      {showChart && <TradingViewChart symbol={ticker.symbol} onClose={() => setShowChart(false)} t={t} />}
+      {showChart && <TradingViewChart source={ticker.source} symbol={ticker.symbol} onClose={() => setShowChart(false)} t={t} />}
 
       {/* ── Price + Sparkline ── */}
       <div className="mb-4 flex items-end justify-between">
         <div>
-          <p className="text-white font-bold text-2xl">${fmtPrice(ticker.price)}</p>
+          <p className="text-white font-bold text-2xl">${ticker.price > 0 ? fmtPrice(ticker.price) : '—'}</p>
           <div className={`flex items-center gap-1 text-sm font-medium ${up ? 'text-[#05a70a]' : 'text-[#ff0000]'}`}>
             {up ? <TrendingUp size={14}/> : <TrendingDown size={14}/>}
             {up ? '+' : ''}{ticker.change24h.toFixed(2)}%
@@ -324,7 +325,7 @@ export default function CoinCard({ data, rank, onAddToHitrunBot, t: tProp }) {
 
 
       {!sig && (
-        <div className="border-t border-[#1a1a1a] pt-3 text-[#333] text-xs">{t.loadingSignals}</div>
+        <div role="status" className={`border-t border-[#1a1a1a] pt-3 text-xs ${signalError ? 'text-[#ff6666]' : 'text-[#888]'}`}>{signalError ? `${t.signalLoadFailed}: ${signalError}` : t.loadingSignals}</div>
       )}
 
       {/* ── Overall Score + Info ── */}
