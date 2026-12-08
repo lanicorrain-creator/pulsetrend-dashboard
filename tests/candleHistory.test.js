@@ -55,3 +55,76 @@ test('incremental refresh replaces live candles and bridges a gap without duplic
   assert.deepEqual(result.map(c => c.time), [5, 6, 7, 8, 9].map(n => n * hour))
   assert.equal(result.at(-1).close, 15)
 })
+
+test('a full market scan remains cached and refreshes one page per timeframe', async () => {
+  let calls = 0
+  const load = createCandleLoader(async (_, __, limit, after) => {
+    calls++
+    const latest = after == null ? 1_000_000 : after - 1
+    return Array.from({ length: limit }, (_, i) => candle(latest - i * 100))
+  }, 300, 0)
+  for (let i = 0; i < 200; i++) for (const interval of ['1', '5', '60']) await load(`COIN${i}`, interval, 1000)
+  const coldCalls = calls
+  for (let i = 0; i < 200; i++) for (const interval of ['1', '5', '60']) await load(`COIN${i}`, interval, 1000)
+  assert.equal(coldCalls, 2400)
+  assert.equal(calls - coldCalls, 600, 'refresh must not download 1,000 historical bars again')
+})
+
+test('departed views stop before downloading further historical pages', async () => {
+  let cancelled = false, calls = 0
+  const load = createCandleLoader(async (_, __, limit) => {
+    calls++
+    cancelled = true
+    return Array.from({ length: limit }, (_, i) => candle(i * hour))
+  }, 10)
+  await assert.rejects(load('BTC', '60', 1000, { isCancelled: () => cancelled }), { name: 'AbortError' })
+  assert.equal(calls, 1)
+})
+
+test('cancelling one view does not cancel shared history needed by another view', async () => {
+  let cancelled = false, calls = 0
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const load = createCandleLoader(async (_, __, limit, after) => {
+    calls++
+    if (calls === 1) await gate
+    const latest = after == null ? 1000 : after - 1
+    return Array.from({ length: limit }, (_, i) => candle(latest - i))
+  }, 10)
+  const departing = load('BTC', '60', 25, { isCancelled: () => cancelled })
+  const active = load('BTC', '60', 25)
+  const rejected = assert.rejects(departing, { name: 'AbortError' })
+  cancelled = true
+  release()
+  const rows = await active
+  await rejected
+  assert.equal(rows.length, 25)
+  assert.equal(calls, 3)
+})
+
+test('bounded cache evicts unused history once the candle budget is reached', async () => {
+  const calls = []
+  const load = createCandleLoader(async (symbol, _, limit) => {
+    calls.push(symbol)
+    return Array.from({ length: limit }, (_, i) => candle(i * hour))
+  }, 10, 20000, { maxEntries: 100, maxCandles: 20 })
+  for (const symbol of ['A', 'B', 'C']) await load(symbol, '60', 10)
+  await load('C', '60', 10)
+  assert.equal(calls.length, 3)
+  await load('A', '60', 10)
+  assert.equal(calls.length, 4)
+})
+
+test('valid pages survive a later retryable failure without being reported as complete', async () => {
+  let calls = 0
+  const load = createCandleLoader(async (_, __, limit, after) => {
+    calls++
+    if (calls === 3) throw Object.assign(new Error('Rate limit'), { retryable: true })
+    const latest = after == null ? 1000 : after - 1
+    return Array.from({ length: limit }, (_, i) => candle(latest - i))
+  }, 10)
+  await assert.rejects(load('BTC', '60', 30), /Rate limit/)
+  const before = calls
+  assert.equal((await load('BTC', '60', 30)).length, 30)
+  assert.equal(calls - before, 2, 'resume from the saved pages instead of re-downloading the entire history')
+})

@@ -1,3 +1,4 @@
+import { throwIfMarketCancelled } from './marketCancellation.js'
 import { aggregateCandles, createCandleLoader, SYNTHETIC_INTERVALS } from './candleHistory.js'
 
 // Official public v5 contract: https://www.okx.com/docs-v5/en/#market-data
@@ -8,12 +9,14 @@ const BARS = { '1': '1m', '3': '3m', '5': '5m', '15': '15m', '30': '30m',
 let nextRequestAt = 0
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 
-async function publicGet(path, params) {
+async function publicGet(path, params, options = {}) {
   for (let attempt = 0; attempt < 3; attempt++) {
+    throwIfMarketCancelled(options.isCancelled)
     // History: 20 requests / 2s. A shared 125ms spacing leaves headroom.
     const scheduled = Math.max(Date.now(), nextRequestAt)
     nextRequestAt = scheduled + 125
     if (scheduled > Date.now()) await wait(scheduled - Date.now())
+    throwIfMarketCancelled(options.isCancelled)
     const url = new URL(BASE + path)
     Object.entries(params).forEach(([key, value]) => url.searchParams.set(key, value))
     const response = await fetch(url.toString(), { signal: AbortSignal.timeout(20_000) })
@@ -110,25 +113,25 @@ export async function getTicker(symbol) {
     markPrice: marks[0]?.markPx ? Number(marks[0].markPx) : null }
 }
 
-const load = createCandleLoader(async (symbol, interval, limit, after) => {
+const load = createCandleLoader(async (symbol, interval, limit, after, options) => {
   const instrument = (await getInstruments()).get(symbol)
   if (!instrument) throw new Error(`${symbol} is not an active OKX crypto USDT perpetual`)
   const bar = BARS[interval]
   if (!bar) throw new Error(`Unsupported candle interval: ${interval}`)
   const rows = await publicGet(after == null ? '/api/v5/market/candles' : '/api/v5/market/history-candles', {
     instId: instrument.instId, bar, limit, ...(after == null ? {} : { after }),
-  })
+  }, options)
   return rows.map(k => ({ time: Number(k[0]), open: Number(k[1]), high: Number(k[2]),
     low: Number(k[3]), close: Number(k[4]), volume: Number(k[6]) }))
 }, 300)
 
-export async function getKlines(symbol, interval = '60', limit = 200) {
+export async function getKlines(symbol, interval = '60', limit = 200, options = {}) {
   if (!Number.isInteger(limit) || limit < 1) throw new Error('Candle limit must be a positive integer')
   const normalized = String(symbol).trim().toUpperCase()
   const synthetic = SYNTHETIC_INTERVALS[interval]
   if (synthetic) {
-    const rows = await getKlines(normalized, synthetic.base, limit * synthetic.factor + synthetic.factor)
+    const rows = await getKlines(normalized, synthetic.base, limit * synthetic.factor + synthetic.factor, options)
     return aggregateCandles(rows, synthetic.period, synthetic.period / synthetic.factor).slice(-limit)
   }
-  return load(normalized, interval, limit)
+  return load(normalized, interval, limit, options)
 }

@@ -372,6 +372,8 @@ function Dashboard() {
 
   const fetchAll = useCallback(async () => {
     const fetchId = ++marketFetchIdRef.current
+    const isCancelled = () => marketFetchIdRef.current !== fetchId
+    const getViewKlines = (symbol, interval, limit) => getKlines(symbol, interval, limit, { isCancelled })
     if (sortMode === 'watchlist') { marketRunningRef.current = 0; setLoading(false); setError(null); setMarketRetryFailure(null); return }
     marketRunningRef.current = fetchId
     setHistoryProgress(null)
@@ -380,11 +382,12 @@ function Dashboard() {
 
     try {
       if (sortMode === 'freshtrend') {
-        setCoinData([])
         setScanProgress({ phase: 'starting', scanned: 0, total: 0, matches: 0, failures: 0 })
         const freshCards = await scanFreshTrends((progress) => {
           if (marketFetchIdRef.current === fetchId) setScanProgress(progress)
-        }, () => marketFetchIdRef.current !== fetchId)
+        }, isCancelled, { onResults: cards => {
+          if (!isCancelled()) { setCoinData(cards); detectNewSignals(cards) }
+        } })
         if (marketFetchIdRef.current !== fetchId) return
 
         setCoinData(freshCards)
@@ -396,13 +399,13 @@ function Dashboard() {
       }
 
       if (sortMode === 'scorescan') {
-        setCoinData([])
         setScanProgress({ phase: 'starting', scanned: 0, total: 0, matches: 0, bullish: 0, bearish: 0, failures: 0 })
         const scoreRows = await scanOverallScores(
           (progress) => {
             if (marketFetchIdRef.current === fetchId) setScanProgress(progress)
           },
-          () => marketFetchIdRef.current !== fetchId,
+          isCancelled,
+          { onResults: rows => { if (!isCancelled()) setCoinData(rows) } },
         )
         if (marketFetchIdRef.current !== fetchId) return
 
@@ -435,16 +438,16 @@ function Dashboard() {
             // k3m at 17280 retains the existing Kite+Goose backtest window. k1m at 2880 for EMA200 warmup.
             // k5m at 17280 = 60 days. HTF bars scaled to match 60-day window.
             const [klines1m, klines3m, klines5m, klines15m, klines30m, klines1h, klines3h, klines4h, klines8h, klines1d] = await Promise.all([
-              getKlines(ticker.symbol, '1',    2880),
-              getKlines(ticker.symbol, '3',    17280),
-              getKlines(ticker.symbol, '5',    17280), // 60 days of 5m bars
-              getKlines(ticker.symbol, '15',   5760),  // 60 days of 15m bars
-              getKlines(ticker.symbol, '30',   2880),  // 60 days of 30m bars
-              getKlines(ticker.symbol, '60',   1440),  // 60 days of 1h bars
-              getKlines(ticker.symbol, '180',  480),   // 60 days of 3h bars (480 × 3h = 60d)
-              getKlines(ticker.symbol, '240',  360),   // 60 days of 4h bars (360 × 4h = 60d)
-              getKlines(ticker.symbol, '480',  200),
-              getKlines(ticker.symbol, 'D',    200),
+              getViewKlines(ticker.symbol, '1',    2880),
+              getViewKlines(ticker.symbol, '3',    17280),
+              getViewKlines(ticker.symbol, '5',    17280), // 60 days of 5m bars
+              getViewKlines(ticker.symbol, '15',   5760),  // 60 days of 15m bars
+              getViewKlines(ticker.symbol, '30',   2880),  // 60 days of 30m bars
+              getViewKlines(ticker.symbol, '60',   1440),  // 60 days of 1h bars
+              getViewKlines(ticker.symbol, '180',  480),   // 60 days of 3h bars (480 × 3h = 60d)
+              getViewKlines(ticker.symbol, '240',  360),   // 60 days of 4h bars (360 × 4h = 60d)
+              getViewKlines(ticker.symbol, '480',  200),
+              getViewKlines(ticker.symbol, 'D',    200),
             ])
             const k8hData = klines8h
             // Compute per-TF vwap values for structure confluence
@@ -533,7 +536,11 @@ function Dashboard() {
     fetchAll()
     const refreshInterval = sortMode === 'freshtrend' || sortMode === 'scorescan' ? 5 * 60_000 : 60_000
     intervalRef.current = setInterval(() => { if (!marketRunningRef.current && !marketRetryRef.current) fetchAll() }, refreshInterval)
-    return () => clearInterval(intervalRef.current)
+    return () => {
+      clearInterval(intervalRef.current)
+      // Stop paginated public history for a departed view immediately.
+      marketFetchIdRef.current += 1
+    }
   }, [fetchAll, sortMode])
 
   // ── Watchlist ─────────────────────────────────────────────────────────────

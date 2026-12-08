@@ -80,3 +80,14 @@ test('rate handling is public-only and neither authenticated orders nor account 
   assert.doesNotMatch(signed, /retry|createBybitPublicGet|setTimeout/)
   assert.match(service, /const get = createBybitPublicGet\(\)/)
 })
+
+test('a paced public request from a departed view never reaches the exchange', async () => {
+  let now = 0, cancelled = false, calls = 0
+  const get = createBybitPublicGet({ now: () => now, spacing: 125,
+    wait: async ms => { now += ms; cancelled = true },
+    fetchFn: async () => { calls++; return response({ retCode: 0, result: { list: [] } }) },
+  })
+  await get('/v5/market/kline')
+  await assert.rejects(get('/v5/market/kline', {}, { isCancelled: () => cancelled }), { name: 'AbortError' })
+  assert.equal(calls, 1)
+})

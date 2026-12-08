@@ -1,3 +1,5 @@
+import { throwIfMarketCancelled } from './marketCancellation.js'
+
 // Public GETs only. Never replay a signed request or a trading order.
 // Contract: https://bybit-exchange.github.io/docs/v5/rate-limit
 export function createBybitPublicGet({
@@ -8,11 +10,13 @@ export function createBybitPublicGet({
   let pauseUntil = 0
   let rateFailures = 0
   let pausedError
-  return async function get(path, params = {}) {
+  return async function get(path, params = {}, options = {}) {
+    throwIfMarketCancelled(options.isCancelled)
     if (now() < pauseUntil) throw pausedError
     const scheduled = Math.max(now(), nextAt)
     nextAt = scheduled + spacing
     if (scheduled > now()) await wait(scheduled - now())
+    throwIfMarketCancelled(options.isCancelled)
     // Other requests can discover a limit while this request is queued.
     if (now() < pauseUntil) throw pausedError
     const url = new URL('https://api.bybit.com' + path)

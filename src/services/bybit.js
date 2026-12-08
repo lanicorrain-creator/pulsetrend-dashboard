@@ -410,28 +410,28 @@ export async function searchFutures(query = '') {
     }))
 }
 
-const loadNativeCandles = createCandleLoader(async (symbol, interval, limit, after) => {
+const loadNativeCandles = createCandleLoader(async (symbol, interval, limit, after, options) => {
   const result = await get('/v5/market/kline', {
     category: 'linear', symbol, interval, limit,
     ...(after == null ? {} : { end: after - 1 }),
-  })
+  }, options)
   return (result.list || []).map(k => ({ time: Number(k[0]), open: Number(k[1]),
     high: Number(k[2]), low: Number(k[3]), close: Number(k[4]), volume: Number(k[5]) }))
 }, 1000)
 
 /** Public history only. Unsupported 3h/8h intervals are UTC-aligned aggregates. */
-export async function getKlines(symbol, interval = '60', limit = 200) {
+export async function getKlines(symbol, interval = '60', limit = 200, options = {}) {
   if (!Number.isInteger(limit) || limit < 1) throw new Error('Candle limit must be a positive integer')
   const cryptoSymbol = await requireCryptoLinearSymbol(symbol)
   const synthetic = SYNTHETIC_INTERVALS[interval]
   if (synthetic) {
-    const rows = await getKlines(cryptoSymbol, synthetic.base, limit * synthetic.factor + synthetic.factor)
+    const rows = await getKlines(cryptoSymbol, synthetic.base, limit * synthetic.factor + synthetic.factor, options)
     return aggregateCandles(rows, synthetic.period, synthetic.period / synthetic.factor).slice(-limit)
   }
   if (!['1', '3', '5', '15', '30', '60', '120', '240', '360', '720', 'D', 'W', 'M'].includes(String(interval))) {
     throw new Error(`Unsupported candle interval: ${interval}`)
   }
-  return loadNativeCandles(cryptoSymbol, interval, limit)
+  return loadNativeCandles(cryptoSymbol, interval, limit, options)
 }
 
 /** Get ticker details for a single crypto-only symbol. */

@@ -27,11 +27,11 @@ async function getScanKlines(...args) {
   return getKlines(...args)
 }
 
-async function scoreTicker(ticker) {
+async function scoreTicker(ticker, options) {
   const [k1m, k5m, k1h] = await Promise.all([
-    getScanKlines(ticker.symbol, '1', SCAN_CANDLE_LIMIT),
-    getScanKlines(ticker.symbol, '5', SCAN_CANDLE_LIMIT),
-    getScanKlines(ticker.symbol, '60', SCAN_CANDLE_LIMIT),
+    getScanKlines(ticker.symbol, '1', SCAN_CANDLE_LIMIT, options),
+    getScanKlines(ticker.symbol, '5', SCAN_CANDLE_LIMIT, options),
+    getScanKlines(ticker.symbol, '60', SCAN_CANDLE_LIMIT, options),
   ])
 
   const crossEmas = calcCurrentTrendEmas(k1m, k5m)
@@ -142,7 +142,7 @@ function buildSnapshot(rows, totalPairs, failures) {
  * news-style Market Pulse. A short cache prevents repeated all-pairs scans.
  */
 export async function scanMarketSnapshot(onProgress, isCancelled, options = {}) {
-  const { force = false } = options
+  const { force = false, onResults } = options
   if (!force && cachedSnapshot && Date.now() - cachedSnapshot.generatedAt < SNAPSHOT_CACHE_MS) {
     onProgress?.({
       phase: 'complete',
@@ -154,6 +154,7 @@ export async function scanMarketSnapshot(onProgress, isCancelled, options = {}) 
       failures: cachedSnapshot.failures,
       cached: true,
     })
+    onResults?.(cachedSnapshot.directionalRows)
     return cachedSnapshot
   }
 
@@ -166,6 +167,7 @@ export async function scanMarketSnapshot(onProgress, isCancelled, options = {}) 
   let bearish = 0
   let failureReason
   let retryState = {}
+  const directionalRows = []
 
   const report = phase => onProgress?.({
     phase,
@@ -183,12 +185,16 @@ export async function scanMarketSnapshot(onProgress, isCancelled, options = {}) 
   const inspected = await mapScanQueue(
     tickers,
     SCAN_CONCURRENCY,
-    scoreTicker,
+    ticker => scoreTicker(ticker, { isCancelled }),
     result => {
       scanned += 1
       if (result?.error) { failures += 1; failureReason ||= result.error.message }
       else if (result?.scoreClassification === 'bullish') bullish += 1
       else if (result?.scoreClassification === 'bearish') bearish += 1
+      if (result && !result.error && isDirectionalOverallScore({ classification: result.scoreClassification })) {
+        directionalRows.push(result)
+        onResults?.(sortDirectionalRows(directionalRows))
+      }
       report('scanning')
     },
     isCancelled,
@@ -210,8 +216,8 @@ export async function scanMarketSnapshot(onProgress, isCancelled, options = {}) 
  * Scan every eligible crypto USDT perpetual and return only bullish/bearish overall
  * scores. Neutral pairs and all candle arrays are discarded.
  */
-export async function scanOverallScores(onProgress, isCancelled) {
-  const snapshot = await scanMarketSnapshot(onProgress, isCancelled)
+export async function scanOverallScores(onProgress, isCancelled, options = {}) {
+  const snapshot = await scanMarketSnapshot(onProgress, isCancelled, options)
   if (!snapshot) return []
   return snapshot.directionalRows.filter(row => isDirectionalOverallScore({ classification: row.scoreClassification }))
 }

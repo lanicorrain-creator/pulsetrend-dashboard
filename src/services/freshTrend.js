@@ -32,29 +32,29 @@ async function getScanKlines(...args) {
   return getKlines(...args)
 }
 
-async function inspectTicker(ticker) {
+async function inspectTicker(ticker, options) {
   const [k1m, k5m] = await Promise.all([
-    getScanKlines(ticker.symbol, '1', SCAN_CANDLE_LIMIT),
-    getScanKlines(ticker.symbol, '5', SCAN_CANDLE_LIMIT),
+    getScanKlines(ticker.symbol, '1', SCAN_CANDLE_LIMIT, options),
+    getScanKlines(ticker.symbol, '5', SCAN_CANDLE_LIMIT, options),
   ])
   const trendDurationMs = calcTrendDuration(k1m, k5m)
   if (trendDurationMs == null) throw Object.assign(new Error(`Not enough candle history to calculate trend for ${ticker.symbol}`), { retryable: false })
   return { ticker, k1m, k5m, trendDurationMs }
 }
 
-async function buildCoinCardData(candidate) {
+async function buildCoinCardData(candidate, options) {
   const { ticker } = candidate
   const [k1m, k5m, k3m, k15m, k30m, k1h, k3h, k4h, k8h, k1d] = await Promise.all([
-    getScanKlines(ticker.symbol, '1', 1000),
-    getScanKlines(ticker.symbol, '5', 1000),
-    getScanKlines(ticker.symbol, '3', 260),
-    getScanKlines(ticker.symbol, '15', 500),
-    getScanKlines(ticker.symbol, '30', 260),
-    getScanKlines(ticker.symbol, '60', 1000),
-    getScanKlines(ticker.symbol, '180', 200),
-    getScanKlines(ticker.symbol, '240', 200),
-    getScanKlines(ticker.symbol, '480', 200),
-    getScanKlines(ticker.symbol, 'D', 200),
+    getScanKlines(ticker.symbol, '1', 1000, options),
+    getScanKlines(ticker.symbol, '5', 1000, options),
+    getScanKlines(ticker.symbol, '3', 260, options),
+    getScanKlines(ticker.symbol, '15', 500, options),
+    getScanKlines(ticker.symbol, '30', 260, options),
+    getScanKlines(ticker.symbol, '60', 1000, options),
+    getScanKlines(ticker.symbol, '180', 200, options),
+    getScanKlines(ticker.symbol, '240', 200, options),
+    getScanKlines(ticker.symbol, '480', 200, options),
+    getScanKlines(ticker.symbol, 'D', 200, options),
   ])
 
   const trendDurationMs = calcTrendDuration(k1m, k5m)
@@ -103,7 +103,7 @@ async function buildCoinCardData(candidate) {
  * Scan every eligible crypto USDT perpetual and fully hydrate only sub-15-minute matches.
  * Transient failures pause and retry; genuinely unavailable symbols are never interpreted as matches.
  */
-export async function scanFreshTrends(onProgress, isCancelled) {
+export async function scanFreshTrends(onProgress, isCancelled, options = {}) {
   const tickers = await getAllLinearTickers()
   if (isCancelled?.()) return []
   let scanned = 0
@@ -115,7 +115,7 @@ export async function scanFreshTrends(onProgress, isCancelled) {
   const inspected = await mapScanQueue(
     tickers,
     SCAN_CONCURRENCY,
-    inspectTicker,
+    ticker => inspectTicker(ticker, { isCancelled }),
     (result) => {
       scanned += 1
       if (result?.error) scanFailures += 1
@@ -133,6 +133,7 @@ export async function scanFreshTrends(onProgress, isCancelled) {
 
   let loaded = 0
   let cardFailures = 0
+  const readyCards = []
   onProgress?.({
     phase: 'loading', scanned, total: tickers.length, matches: candidates.length,
     loaded, failures: scanFailures, cardFailures,
@@ -141,10 +142,14 @@ export async function scanFreshTrends(onProgress, isCancelled) {
   const hydrated = await mapScanQueue(
     candidates,
     CARD_CONCURRENCY,
-    buildCoinCardData,
+    candidate => buildCoinCardData(candidate, { isCancelled }),
     (result) => {
       loaded += 1
       if (result?.error) cardFailures += 1
+      else {
+        readyCards.push(result)
+        options.onResults?.([...readyCards].sort((a, b) => a.signal.trendDurationMs - b.signal.trendDurationMs))
+      }
       onProgress?.({
         phase: 'loading', scanned, total: tickers.length, matches: candidates.length,
         loaded, failures: scanFailures, cardFailures,

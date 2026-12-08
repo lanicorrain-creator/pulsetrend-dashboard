@@ -65,7 +65,7 @@ test('changing views during a cooldown cancels queued symbols and progress updat
 test('both scanners share the resumable queue, fresh scans support cancellation, partial score scans are not cached', () => {
   const fresh = fs.readFileSync('src/services/freshTrend.js', 'utf8')
   const score = fs.readFileSync('src/services/scoreScan.js', 'utf8')
-  assert.match(fresh, /scanFreshTrends\(onProgress, isCancelled\)/)
+  assert.match(fresh, /scanFreshTrends\(onProgress, isCancelled, options = \{\}\)/)
   assert.equal((fresh.match(/await mapScanQueue\(/g) || []).length, 2)
   assert.match(score, /await mapScanQueue\(/)
   assert.match(score, /if \(!failures\) cachedSnapshot = snapshot/)
@@ -78,4 +78,16 @@ test('switching scan views clears incompatible rows before the new list renders'
   assert.match(handler, /mode === 'freshtrend' \|\| mode === 'scorescan'/)
   assert.ok(handler.indexOf('setCoinData([])') < handler.indexOf('setSortMode(opt.key)'))
   assert.ok(handler.indexOf('setScanProgress(null)') < handler.indexOf('setSortMode(opt.key)'))
+})
+
+test('completed results are published during scanning and refresh does not clear the current results', () => {
+  const app = fs.readFileSync('src/App.jsx', 'utf8')
+  const scores = fs.readFileSync('src/services/scoreScan.js', 'utf8')
+  const fresh = fs.readFileSync('src/services/freshTrend.js', 'utf8')
+  assert.match(scores, /onResults\?\.\(sortDirectionalRows\(directionalRows\)\)/)
+  assert.match(fresh, /options\.onResults\?\./)
+  const scanBranches = app.slice(app.indexOf("if (sortMode === 'freshtrend')"), app.indexOf('setScanProgress(null)', app.indexOf("if (sortMode === 'freshtrend')")))
+  assert.doesNotMatch(scanBranches, /setCoinData\(\[\]\)/)
+  assert.match(scanBranches, /onResults: rows =>/)
+  assert.match(app, /getKlines\(symbol, interval, limit, \{ isCancelled \}\)/)
 })
