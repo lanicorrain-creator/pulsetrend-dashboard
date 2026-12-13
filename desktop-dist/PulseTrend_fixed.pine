@@ -1,0 +1,591 @@
+//@version=5
+indicator("PulseTrend", shorttitle="Pulsetrend", overlay=true, max_boxes_count=500, max_lines_count=500)
+
+// ===== USER INPUTS =====
+version            = input.string("2.41", title="Version", tooltip="Indicator version")
+plotWeak           = input.bool(false, "Neutral signals")
+showManipulation   = input.bool(false, "Manipulation signals 🐋")
+plotStrongSignals  = input.bool(true, title='Strong Longs/Shorts')
+plotTakeProfit     = input.bool(true, title='Take profit points💸')
+plotTrendChange    = input.bool(true, title='Trend Changes🐻/🐂')
+letterColors       = input.color(color.white, "Signal colors")
+strongTrend        = input.bool(true, title='Strong Trend Confirmation🚀')
+htfConfluence      = input.bool(title='Higher timeframe confluence', defval=true)
+displaySessions    = input.bool(false, title='Highlight periods of high volatility-DangerZone')
+sessionInput       = input.session("0830-1030", title="Session Time (NY)")
+timezoneInput      = input.string("America/New_York", title="Timezone")
+sessionColor       = input.color(#ffffff2c, title='Color for DangerZone')
+
+// Trend confirmation settings
+confirmationBarsRequired = 1
+vwapThreshold = 0
+
+// Technical Parameters
+rsiOversold        = 60
+rsiOverbought      = 60
+emaLength          = 200
+vwapLength1        = 10
+vwapLength2        = 11
+exitThreshold      = 40
+exitRsiLevel       = 60
+
+// Timeframe Settings
+// REPAINTING FIX: candlesBack removed. HTF data is accessed via [1] offset on
+// confirmed-bar security calls below, so no manual offset variable is needed.
+enableScalp        = input.bool(true, title="Enable Scalp Mode")
+enableSwing        = input.bool(true, title="Enable Swing Mode")
+
+// Timeframe definitions
+tf30  = "30"
+tf60  = "60"
+tf180 = "180"
+tf240 = "240"
+tf480 = "480"
+tfDaily = "D"
+
+// ===== CORE FUNCTIONS =====
+
+// BlueWaves VWAP function
+blueWaves_vwap(src, chlLen, avgLen) =>
+    esa = ta.ema(src, chlLen)
+    d   = ta.ema(math.abs(src - esa), chlLen)
+    ci  = (src - esa) / (0.015 * d)
+    bw1 = ta.ema(ci, avgLen)
+    bw2 = ta.sma(bw1, 3)
+    vwap = bw1 - bw2
+    [bw1, bw2, vwap]
+
+// Money Flow function
+moneyflow(src, len) =>
+    ta.sma(src, len)
+
+// HLC3 normalization functions
+hlc3_custom() =>
+    m = moneyflow(hlc3, 5)
+    f = moneyflow(math.abs(hlc3 - m), 5)
+    (hlc3 - m) / (0.015 * f)
+
+// REPAINTING FIX: hlc3_1m and hlc3_1h now request confirmed HTF data
+// using lookahead_on + [1] — this always returns the LAST CLOSED bar's value.
+hlc3_1m() =>
+    // lookahead_on + [1]: gives the value as it was at the close of the previous 1m bar
+    src1m = request.security(syminfo.tickerid, "1", hlc3[1], lookahead=barmerge.lookahead_on)
+    m = moneyflow(src1m, 5)
+    f = moneyflow(math.abs(src1m - m), 5)
+    (src1m - m) / (0.015 * f)
+
+hlc3_1h() =>
+    // lookahead_on + [1]: gives the value as it was at the close of the previous 1h bar
+    src1h = request.security(syminfo.tickerid, "60", hlc3[1], lookahead=barmerge.lookahead_on)
+    m = moneyflow(src1h, 5)
+    f = moneyflow(math.abs(src1h - m), 5)
+    (src1h - m) / (0.015 * f)
+
+// BlueWaves Kite function (kept for compatibility)
+blueWaves_kite(src, vwap1, vwap2) =>
+    esa = ta.ema(src, vwap1)
+    d   = ta.ema(math.abs(src - esa), vwap2)
+    ci  = (src - esa) / (0.015 * d)
+    bw1 = ta.ema(ci, vwap2)
+    bw2 = ta.sma(bw1, 3)
+    vwap = bw1 - bw2
+    [bw1, bw2, vwap]
+
+// ===== CALCULATIONS =====
+
+// REPAINTING FIX: ema200_1m and ema200_5m now use lookahead_on + [1]
+// so they always reflect the last CLOSED bar on their respective timeframes.
+ema200    = ta.ema(close, emaLength)
+ema200_1m = request.security(syminfo.tickerid, "1", ta.ema(close, emaLength)[1], lookahead=barmerge.lookahead_on)
+ema200_5m = request.security(syminfo.tickerid, "5", ta.ema(close, emaLength)[1], lookahead=barmerge.lookahead_on)
+rsiMod    = ta.sma(ta.stoch(close, high, low, 40), 2)
+rsiMod2   = request.security(syminfo.tickerid, "1", ta.sma(ta.stoch(close, high, low, 40), 2)[1], lookahead=barmerge.lookahead_on)
+
+// Money Flow calculations
+mf1m      = moneyflow(hlc3_1m(), 60)
+mf1h      = moneyflow(hlc3_1h(), 60)
+mf        = moneyflow(hlc3_custom(), 60)
+
+// Current timeframe BlueWaves (uses current-bar hlc3 — no HTF risk here)
+[bw1, bw2, vwap] = blueWaves_vwap(hlc3, 9, 12)
+
+// ===== MULTI-TIMEFRAME VWAP — REPAINTING FIX =====
+// Use lookahead_on + [1] inside the security expression so we always read
+// the LAST FULLY CLOSED HTF bar, never the currently forming one.
+baseTicker = ticker.new(syminfo.prefix, syminfo.ticker, session=syminfo.session)
+
+[_, _, vwap30]   = request.security(baseTicker, tf30,   blueWaves_vwap(close[1], vwapLength1, vwapLength2), lookahead=barmerge.lookahead_on, gaps=barmerge.gaps_off)
+[_, _, vwap60]   = request.security(baseTicker, tf60,   blueWaves_vwap(close[1], vwapLength1, vwapLength2), lookahead=barmerge.lookahead_on, gaps=barmerge.gaps_off)
+[_, _, vwap180]  = request.security(baseTicker, tf180,  blueWaves_vwap(close[1], vwapLength1, vwapLength2), lookahead=barmerge.lookahead_on, gaps=barmerge.gaps_off)
+[_, _, vwap240]  = request.security(baseTicker, tf240,  blueWaves_vwap(close[1], vwapLength1, vwapLength2), lookahead=barmerge.lookahead_on, gaps=barmerge.gaps_off)
+[_, _, vwap480]  = request.security(baseTicker, tf480,  blueWaves_vwap(close[1], vwapLength1, vwapLength2), lookahead=barmerge.lookahead_on, gaps=barmerge.gaps_off)
+[_, _, vwap1440] = request.security(baseTicker, tfDaily, blueWaves_vwap(close[1], vwapLength1, vwapLength2), lookahead=barmerge.lookahead_on, gaps=barmerge.gaps_off)
+
+// ===== TIMEFRAME HELPERS =====
+isScalp(tf)        => tf < 60
+isIntermediate(tf) => tf >= 60 and tf < 240
+isSwing(tf)        => tf >= 240 and tf <= 791
+isInvestor(tf)     => (timeframe.isdaily or timeframe.isweekly or timeframe.ismonthly)
+
+// ===== CONDITION HELPERS =====
+crossoverBuyCondition(rsi, b1, b2, emaCond, closeCond, mfCond) =>
+    rsi < rsiOversold and ta.crossover(b1, b2) and emaCond and closeCond and mfCond
+
+crossunderSellCondition(rsi, b1, b2, emaCond, closeCond, mfCond) =>
+    rsi > rsiOverbought and ta.crossunder(b1, b2) and emaCond and closeCond and mfCond
+
+// Higher timeframe cross conditions (use confirmed HTF EMAs)
+bullCross = ta.crossover(ema200_1m, ema200_5m)
+bearCross = ta.crossunder(ema200_1m, ema200_5m)
+htfEma    = ta.ema(close, 200)
+
+// Helper functions for confluence with threshold
+allPositiveWithThreshold(a, b, c, d, threshold) =>
+    a > threshold and b > threshold and c > threshold and d > threshold
+
+allNegativeWithThreshold(a, b, c, d, threshold) =>
+    a < -threshold and b < -threshold and c < -threshold and d < -threshold
+
+// Original helper functions (kept for compatibility)
+allPositive(a, b, c, d) =>
+    a > 0 and b > 0 and c > 0 and d > 0
+
+allNegative(a, b, c, d) =>
+    a < 0 and b < 0 and c < 0 and d < 0
+
+// ===== CORRECTED TREND CONDITIONS =====
+// REPAINTING FIX: trendState and trendConfirmed are only updated when
+// barstate.isconfirmed is true — i.e. after the candle has fully closed.
+// This prevents the trend from flip-flopping mid-bar.
+var int  trendState              = 0
+var int  trendConfirmationBars   = 0
+var bool trendConfirmed          = false
+var int  previousTrendState      = 0
+
+bool isSwingTF = (timeframe.multiplier >= 60) or timeframe.isdaily
+
+// Evaluate the raw VWAP confluence on the current confirmed bar state.
+// HTF vwap values are already from closed bars (lookahead_on + [1]).
+bool currentBullishCond = false
+bool currentBearishCond = false
+
+if isSwingTF and enableSwing
+    currentBullishCond := allPositiveWithThreshold(vwap180, vwap240, vwap480, vwap1440, vwapThreshold)
+    currentBearishCond := allNegativeWithThreshold(vwap180, vwap240, vwap480, vwap1440, vwapThreshold)
+else if not isSwingTF and enableScalp
+    currentBullishCond := allPositiveWithThreshold(vwap30, vwap60, vwap180, vwap240, vwapThreshold)
+    currentBearishCond := allNegativeWithThreshold(vwap30, vwap60, vwap180, vwap240, vwapThreshold)
+
+// REPAINTING FIX: Only commit trend state changes when the bar is confirmed.
+// This ensures trendState never changes mid-bar, so bgcolor / signals are stable.
+if barstate.isconfirmed
+    if currentBullishCond and htfConfluence
+        if trendState != 1
+            trendConfirmationBars := trendConfirmationBars + 1
+            if trendConfirmationBars >= confirmationBarsRequired
+                previousTrendState    := trendState
+                trendState            := 1
+                trendConfirmed        := true
+                trendConfirmationBars := 0
+        else
+            trendConfirmationBars := 0
+            trendConfirmed        := true
+    else if currentBearishCond and htfConfluence
+        if trendState != -1
+            trendConfirmationBars := trendConfirmationBars + 1
+            if trendConfirmationBars >= confirmationBarsRequired
+                previousTrendState    := trendState
+                trendState            := -1
+                trendConfirmed        := true
+                trendConfirmationBars := 0
+        else
+            trendConfirmationBars := 0
+            trendConfirmed        := true
+    else
+        trendConfirmationBars := 0
+        if trendState != 0 and not trendConfirmed
+            trendState     := 0
+            trendConfirmed := false
+
+// Set background color based on confirmed trend state
+color trendColor = na
+if not (timeframe.isdaily or timeframe.isweekly or timeframe.ismonthly)
+    if trendState == 1 and trendConfirmed
+        trendColor := color.new(#4caf4f, 65)
+    else if trendState == -1 and trendConfirmed
+        trendColor := color.new(color.red, 65)
+
+bgcolor(trendColor)
+
+bullishCond = (trendState == 1 and trendConfirmed)
+bearishCond = (trendState == -1 and trendConfirmed)
+
+// ===== SIGNAL CALCULATIONS =====
+// These rely on current-TF indicators (bw1/bw2/rsiMod) which update every tick.
+// The plotshape / alert firing is gated via barstate.isconfirmed further below,
+// so shapes only appear (and stay) after candle close.
+
+// Scalp signals
+scalpBuy      = isScalp(timeframe.multiplier) and crossoverBuyCondition(rsiMod, bw1, bw2, (ema200_1m > ema200_5m), (close > ema200_1m and close > ema200_5m), (bw1 <= 0))
+scalpWeakBuy  = isScalp(timeframe.multiplier) and crossoverBuyCondition(rsiMod, bw1, bw2, (ema200_1m > ema200_5m), (close < ema200_1m and close > ema200_5m), (bw1 <= 0))
+scalpSell     = isScalp(timeframe.multiplier) and crossunderSellCondition(rsiMod, bw1, bw2, (ema200_1m < ema200_5m), (close < ema200_1m and close < ema200_5m), (bw1 >= 0))
+scalpWeakSell = isScalp(timeframe.multiplier) and crossunderSellCondition(rsiMod, bw1, bw2, (ema200_1m < ema200_5m), (close > ema200_1m and close < ema200_5m), (bw1 >= 0))
+
+// Intermediate signals
+intermediateBuy      = isIntermediate(timeframe.multiplier) and crossoverBuyCondition(rsiMod, bw1, bw2, (close > ema200), (mf > 0), true)
+intermediateWeakBuy  = isIntermediate(timeframe.multiplier) and crossoverBuyCondition(rsiMod, bw1, bw2, (close > ema200), (mf < 0), true)
+intermediateSell     = isIntermediate(timeframe.multiplier) and crossunderSellCondition(rsiMod, bw1, bw2, (close < ema200), (mf < 0), true)
+intermediateWeakSell = isIntermediate(timeframe.multiplier) and crossunderSellCondition(rsiMod, bw1, bw2, (close < ema200), (mf > 0), true)
+
+// Swing signals
+swingBuy      = isSwing(timeframe.multiplier) and crossoverBuyCondition(rsiMod, bw1, bw2, (close > ema200), (mf > 0), true)
+swingWeakBuy  = isSwing(timeframe.multiplier) and crossoverBuyCondition(rsiMod, bw1, bw2, (close > ema200), (mf <= 0), true)
+swingSell     = isSwing(timeframe.multiplier) and crossunderSellCondition(rsiMod, bw1, bw2, (close < ema200), (mf < 0), true)
+swingWeakSell = isSwing(timeframe.multiplier) and crossunderSellCondition(rsiMod, bw1, bw2, (close > ema200), (mf > 0), true)
+
+// Investor signals
+investorBuy      = isInvestor(timeframe.multiplier) and crossoverBuyCondition(rsiMod, bw1, bw2, (close > ema200), (close > ema200), (mf > 0))
+investorWeakBuy  = isInvestor(timeframe.multiplier) and crossoverBuyCondition(rsiMod, bw1, bw2, (close > ema200), (close > ema200), (mf < 0))
+investorSell     = isInvestor(timeframe.multiplier) and crossunderSellCondition(rsiMod, bw1, bw2, (close < ema200), (close < ema200), (mf < 0))
+investorWeakSell = isInvestor(timeframe.multiplier) and crossunderSellCondition(rsiMod, bw1, bw2, (close < ema200), (close < ema200), (mf > 0))
+
+// Exit conditions
+sellExit  = ta.crossover(bw1, bw2) and rsiMod <= 50.0
+buyExit   = ta.crossunder(bw1, bw2) and rsiMod >= 50.0
+
+// ===== TREND DIRECTION DETECTION =====
+var color trendFilter = na
+
+if (ema200_1m > ema200_5m and close >= ema200_1m) and timeframe.multiplier < 45
+    trendFilter := color.rgb(5, 167, 10)
+else if (ema200_1m < ema200_5m and close <= ema200_1m) and timeframe.multiplier < 45
+    trendFilter := #ff0000
+else if ((close > htfEma) and (timeframe.multiplier >= 55 and timeframe.multiplier < 800))
+    trendFilter := color.rgb(5, 167, 10)
+else if ((close < htfEma) and (timeframe.multiplier >= 55 and timeframe.multiplier < 800))
+    trendFilter := #ff0000
+
+if ((close > htfEma) and (timeframe.isdaily or timeframe.isweekly or timeframe.ismonthly))
+    trendFilter := color.rgb(5, 167, 10)
+else if ((close < htfEma) and (timeframe.isdaily or timeframe.isweekly or timeframe.ismonthly))
+    trendFilter := #ff0000
+
+bool isBullishTrend = (trendFilter == color.rgb(5, 167, 10))
+bool isBearishTrend = (trendFilter == #ff0000)
+
+// Combined raw signals
+rawAllBuy      = ((isScalp(timeframe.multiplier) and scalpBuy) or (isIntermediate(timeframe.multiplier) and intermediateBuy) or (isSwing(timeframe.multiplier) and swingBuy) or (isInvestor(timeframe.multiplier) and investorBuy))
+rawAllWeakBuy  = plotWeak and ((isScalp(timeframe.multiplier) and scalpWeakBuy) or (isIntermediate(timeframe.multiplier) and intermediateWeakBuy) or (isSwing(timeframe.multiplier) and swingWeakBuy) or (isInvestor(timeframe.multiplier) and investorWeakBuy))
+rawAllSell     = ((isScalp(timeframe.multiplier) and scalpSell) or (isIntermediate(timeframe.multiplier) and intermediateSell) or (isSwing(timeframe.multiplier) and swingSell) or (isInvestor(timeframe.multiplier) and investorSell))
+rawAllWeakSell = plotWeak and ((isScalp(timeframe.multiplier) and scalpWeakSell) or (isIntermediate(timeframe.multiplier) and intermediateWeakSell) or (isSwing(timeframe.multiplier) and swingWeakSell) or (isInvestor(timeframe.multiplier) and investorWeakSell))
+
+// Trend-filtered signals (raw)
+allBuyRaw      = rawAllBuy      and isBullishTrend
+allWeakBuyRaw  = rawAllWeakBuy  and isBullishTrend
+allSellRaw     = rawAllSell     and isBearishTrend
+allWeakSellRaw = rawAllWeakSell and isBearishTrend
+
+// REPAINTING FIX: Latch confirmed signals into var booleans.
+// Once set true on a confirmed bar they remain true (visible) until the
+// next confirmed bar evaluates them again. This prevents shapes from
+// appearing and then vanishing mid-bar as price moves.
+var bool allBuy      = false
+var bool allWeakBuy  = false
+var bool allSell     = false
+var bool allWeakSell = false
+
+if barstate.isconfirmed
+    allBuy      := allBuyRaw
+    allWeakBuy  := allWeakBuyRaw
+    allSell     := allSellRaw
+    allWeakSell := allWeakSellRaw
+
+// ===== CANDLE COLORING =====
+var color candleColor = na
+
+if (ema200_1m > ema200_5m and close >= ema200_1m) and timeframe.multiplier < 45
+    candleColor := color.rgb(5, 167, 10)
+else if (ema200_1m < ema200_5m and close <= ema200_1m) and timeframe.multiplier < 45
+    candleColor := #ff0000
+else if ((close > htfEma) and (timeframe.multiplier >= 55 and timeframe.multiplier < 800))
+    candleColor := color.rgb(5, 167, 10)
+else if ((close < htfEma) and (timeframe.multiplier >= 55 and timeframe.multiplier < 800))
+    candleColor := #ff0000
+
+if ((close > htfEma) and (timeframe.isdaily or timeframe.isweekly or timeframe.ismonthly))
+    candleColor := color.rgb(5, 167, 10)
+else if ((close < htfEma) and (timeframe.isdaily or timeframe.isweekly or timeframe.ismonthly))
+    candleColor := #ff0000
+
+barcolor(color=candleColor, title="Candle Overlay")
+
+// ===== STRONG TREND DETECTION =====
+// HTF vwap values are already from confirmed closed bars
+bullSwings = allPositiveWithThreshold(vwap180, vwap240, vwap480, vwap1440, 0)
+bullScalps = allPositiveWithThreshold(vwap30, vwap60, vwap180, vwap240, 0)
+bullTrends = (ema200_1m > ema200_5m and close >= ema200_1m)
+
+bearSwings = allNegativeWithThreshold(vwap180, vwap240, vwap480, vwap1440, 0)
+bearScalps = allNegativeWithThreshold(vwap30, vwap60, vwap180, vwap240, 0)
+bearTrends = (ema200_1m < ema200_5m and close <= ema200_1m)
+
+lfgBull = bullSwings and bullTrends and bullScalps
+lfgBear = bearSwings and bearTrends and bearScalps
+
+var int regime = 0
+
+// REPAINTING FIX: regime flips only on confirmed bars
+var bool bullFlip = false
+var bool bearFlip = false
+
+if barstate.isconfirmed
+    bullFlip := lfgBull and regime != 1
+    bearFlip := lfgBear and regime != -1
+    if bullFlip
+        regime := 1
+    else if bearFlip
+        regime := -1
+else
+    bullFlip := false
+    bearFlip := false
+
+// Rocket signals only on 1hr (60m) through 4hr (240m) inclusive
+tfAllowed = timeframe.isminutes and timeframe.multiplier >= 60 and timeframe.multiplier <= 240
+
+// ===== PLOTTING SIGNALS =====
+plotshape(series=allBuy and plotStrongSignals, title="Buy", location=location.belowbar, color=color.rgb(0, 107, 36), style=shape.labelup, text="Long", textcolor=letterColors)
+plotshape(series=allWeakBuy, title="Neutral Buy", location=location.belowbar, color=color.rgb(136, 136, 136, 82), style=shape.labelup, text="Long", textcolor=letterColors)
+plotshape(series=allSell and plotStrongSignals, title="Sell", location=location.abovebar, color=#ff0303, style=shape.labeldown, text="Short", textcolor=letterColors)
+plotshape(series=allWeakSell, title="Neutral Sell", location=location.abovebar, color=color.rgb(136, 136, 136, 60), style=shape.labeldown, text="Short", textcolor=letterColors)
+plotshape(strongTrend and bullFlip and tfAllowed, title="Strong Bull 🚀", style=shape.labelup, text="🚀", location=location.belowbar, size=size.tiny, color=color.new(color.green, 0))
+plotshape(strongTrend and bearFlip and tfAllowed, title="Strong Bear 🚀", style=shape.labeldown, text="🚀", location=location.abovebar, size=size.tiny, color=color.new(color.red, 0))
+
+// ===== MANIPULATION SIGNALS =====
+longManipulation  = ema200_1m > ema200_5m and close <= ema200_5m
+shortManipulation = ema200_1m < ema200_5m and close >= ema200_5m
+
+var bool longTriggered  = false
+var bool shortTriggered = false
+
+longPlot  = longManipulation and not longTriggered
+shortPlot = shortManipulation and not shortTriggered
+
+if longManipulation
+    longTriggered := true
+else
+    longTriggered := false
+
+if shortManipulation
+    shortTriggered := true
+else
+    shortTriggered := false
+
+plotshape(series=(timeframe.multiplier <= 60 and not (timeframe.isdaily or timeframe.isweekly or timeframe.ismonthly)) ? (showManipulation and longPlot) : false, title="Long Manipulation", location=location.belowbar, color=#787b8600, style=shape.labeldown, text="🐋")
+plotshape(series=(timeframe.multiplier <= 60 and not (timeframe.isdaily or timeframe.isweekly or timeframe.ismonthly)) ? (showManipulation and shortPlot) : false, title="Short Manipulation", location=location.abovebar, color=#787b8600, style=shape.labelup, text="🐋")
+
+// ===== TREND CHANGE SIGNALS =====
+plotshape(series=(plotTrendChange and timeframe.multiplier <= 55 and not (timeframe.isdaily or timeframe.isweekly or timeframe.ismonthly)) ? bullCross : false, title="Bull trend", location=location.belowbar, color=color.rgb(0, 107, 36), style=shape.triangleup, text="🐂")
+plotshape(series=(plotTrendChange and timeframe.multiplier <= 55 and not (timeframe.isdaily or timeframe.isweekly or timeframe.ismonthly)) ? bearCross : false, title="Bearish trend", location=location.abovebar, color=#ff0303, style=shape.triangledown, text="🐻")
+
+// ===== IMPROVED TAKE PROFIT MANAGEMENT =====
+var bool hasActiveLong      = false
+var bool hasActiveShort     = false
+var bool hasActiveWeakLong  = false
+var bool hasActiveWeakShort = false
+
+// REPAINTING FIX: All take profit state updates run only on confirmed bars
+if barstate.isconfirmed
+    // Detect new signal edges (prev bar vs this bar, both confirmed)
+    newLongSignal      = allBuy      and not allBuy[1]
+    newShortSignal     = allSell     and not allSell[1]
+    newWeakLongSignal  = allWeakBuy  and not allWeakBuy[1]
+    newWeakShortSignal = allWeakSell and not allWeakSell[1]
+
+    if newLongSignal
+        hasActiveLong  := true
+        hasActiveShort := false
+
+    if newShortSignal
+        hasActiveShort := true
+        hasActiveLong  := false
+
+    if newWeakLongSignal
+        hasActiveWeakLong  := true
+        hasActiveWeakShort := false
+
+    if newWeakShortSignal
+        hasActiveWeakShort := true
+        hasActiveWeakLong  := false
+
+    // Cancel all on major trend changes
+    if bullCross or bearCross
+        hasActiveLong      := false
+        hasActiveShort     := false
+        hasActiveWeakLong  := false
+        hasActiveWeakShort := false
+
+// Generate take profit signals (evaluated each tick but latched below)
+longTakeProfitRaw      = hasActiveLong      and buyExit
+shortTakeProfitRaw     = hasActiveShort     and sellExit
+weakLongTakeProfitRaw  = hasActiveWeakLong  and buyExit
+weakShortTakeProfitRaw = hasActiveWeakShort and sellExit
+
+// REPAINTING FIX: Latch TP signals to confirmed bars
+var bool longTakeProfit      = false
+var bool shortTakeProfit     = false
+var bool weakLongTakeProfit  = false
+var bool weakShortTakeProfit = false
+
+if barstate.isconfirmed
+    longTakeProfit      := longTakeProfitRaw
+    shortTakeProfit     := shortTakeProfitRaw
+    weakLongTakeProfit  := weakLongTakeProfitRaw
+    weakShortTakeProfit := weakShortTakeProfitRaw
+
+    if longTakeProfit
+        hasActiveLong := false
+
+    if shortTakeProfit
+        hasActiveShort := false
+
+    if weakLongTakeProfit
+        hasActiveWeakLong := false
+
+    if weakShortTakeProfit
+        hasActiveWeakShort := false
+
+// Plot take profits
+plotshape(series=longTakeProfit      and plotTakeProfit, title="Long TP",      location=location.abovebar, color=color.green,                  style=shape.triangledown, text="💸")
+plotshape(series=shortTakeProfit     and plotTakeProfit, title="Short TP",     location=location.belowbar, color=color.red,                    style=shape.triangleup,   text="💸")
+plotshape(series=weakLongTakeProfit  and plotTakeProfit, title="Weak Long TP", location=location.abovebar, color=color.new(color.green, 30),   style=shape.triangledown, text="💸")
+plotshape(series=weakShortTakeProfit and plotTakeProfit, title="Weak Short TP",location=location.belowbar, color=color.new(color.red,   30),   style=shape.triangleup,   text="💸")
+
+// ===== IMPROVED TREND STRUCTURE =====
+// REPAINTING FIX: bullishTrigger / bearishTrigger only fire on confirmed bars,
+// using the latched previousTrendState (which was set on the previous confirmed bar).
+var bool trendJustChanged  = false
+var bool bullishTrigger    = false
+var bool bearishTrigger    = false
+
+if barstate.isconfirmed
+    if trendState != previousTrendState and trendConfirmed
+        if trendState == 1 and previousTrendState == -1
+            bullishTrigger   := true
+            trendJustChanged := true
+        else if trendState == -1 and previousTrendState == 1
+            bearishTrigger   := true
+            trendJustChanged := true
+        else
+            bullishTrigger   := false
+            bearishTrigger   := false
+            trendJustChanged := false
+    else
+        bullishTrigger   := false
+        bearishTrigger   := false
+        trendJustChanged := false
+
+// ===== SESSION HIGHLIGHTING =====
+inSession = not na(time("D", sessionInput, timezoneInput))
+
+var float sessionHigh       = na
+var float sessionLow        = na
+var int   sessionStartIndex = na
+var box   sessionBox        = na
+
+newSession = inSession and (na(inSession[1]) or not inSession[1])
+
+if newSession and displaySessions
+    sessionHigh       := high
+    sessionLow        := low
+    sessionStartIndex := bar_index
+    sessionBox        := box.new(sessionStartIndex, sessionHigh, bar_index, sessionLow, border_color=sessionColor, border_width=2, bgcolor=sessionColor)
+
+if inSession and displaySessions
+    sessionHigh := math.max(sessionHigh, high)
+    sessionLow  := math.min(sessionLow, low)
+    if not na(sessionBox)
+        box.set_top(sessionBox, sessionHigh)
+        box.set_bottom(sessionBox, sessionLow)
+        box.set_right(sessionBox, bar_index)
+else
+    sessionHigh       := na
+    sessionLow        := na
+    sessionStartIndex := na
+    sessionBox        := na
+
+// ===== ALERT STATE TRACKING =====
+// REPAINTING FIX: All prev* variables and all flip conditions are evaluated
+// only on barstate.isconfirmed. Both the current value AND prev value are
+// confirmed-bar latched, so flip = "was false last closed bar, true this
+// closed bar" — guaranteed stable, no mid-bar noise.
+var bool prevAllBuy              = false
+var bool prevAllSell             = false
+var bool prevAllWeakBuy          = false
+var bool prevAllWeakSell         = false
+var bool prevLongManipulation    = false
+var bool prevShortManipulation   = false
+var bool prevBullCross           = false
+var bool prevBearCross           = false
+var bool prevLongTakeProfit      = false
+var bool prevShortTakeProfit     = false
+var bool prevWeakLongTakeProfit  = false
+var bool prevWeakShortTakeProfit = false
+var bool prevBullishStructure    = false
+var bool prevBearishStructure    = false
+
+bullishStructure = bullishTrigger and trendJustChanged
+bearishStructure = bearishTrigger and trendJustChanged
+
+// All flip conditions — only meaningful on confirmed bars
+allBuyFlip              = barstate.isconfirmed and allBuy           and not prevAllBuy
+allSellFlip             = barstate.isconfirmed and allSell          and not prevAllSell
+allWeakBuyFlip          = barstate.isconfirmed and allWeakBuy       and not prevAllWeakBuy
+allWeakSellFlip         = barstate.isconfirmed and allWeakSell      and not prevAllWeakSell
+longManipulationFlip    = barstate.isconfirmed and longManipulation and not prevLongManipulation
+shortManipulationFlip   = barstate.isconfirmed and shortManipulation and not prevShortManipulation
+bullCrossFlip           = barstate.isconfirmed and bullCross        and not prevBullCross
+bearCrossFlip           = barstate.isconfirmed and bearCross        and not prevBearCross
+longTakeProfitFlip      = barstate.isconfirmed and longTakeProfit   and not prevLongTakeProfit
+shortTakeProfitFlip     = barstate.isconfirmed and shortTakeProfit  and not prevShortTakeProfit
+weakLongTakeProfitFlip  = barstate.isconfirmed and weakLongTakeProfit  and not prevWeakLongTakeProfit
+weakShortTakeProfitFlip = barstate.isconfirmed and weakShortTakeProfit and not prevWeakShortTakeProfit
+bullishStructureFlip    = barstate.isconfirmed and bullishStructure and not prevBullishStructure
+bearishStructureFlip    = barstate.isconfirmed and bearishStructure and not prevBearishStructure
+
+// Update previous states — only on confirmed bars so prev* always reflects
+// the last fully closed bar value, never an intra-bar update.
+if barstate.isconfirmed
+    prevAllBuy              := allBuy
+    prevAllSell             := allSell
+    prevAllWeakBuy          := allWeakBuy
+    prevAllWeakSell         := allWeakSell
+    prevLongManipulation    := longManipulation
+    prevShortManipulation   := shortManipulation
+    prevBullCross           := bullCross
+    prevBearCross           := bearCross
+    prevLongTakeProfit      := longTakeProfit
+    prevShortTakeProfit     := shortTakeProfit
+    prevWeakLongTakeProfit  := weakLongTakeProfit
+    prevWeakShortTakeProfit := weakShortTakeProfit
+    prevBullishStructure    := bullishStructure
+    prevBearishStructure    := bearishStructure
+
+// ===== ALERT CONDITIONS =====
+// All alerts use flip conditions that are true only on the confirmed bar where
+// the state changed from false → true. They will never re-fire mid-bar.
+alertcondition(allBuyFlip,              title="Long Signal",                         message="Long alert")
+alertcondition(allSellFlip,             title="Short Signal",                        message="Short alert")
+alertcondition(allWeakBuyFlip,          title="Neutral Long Signal",                 message="Neutral Long alert")
+alertcondition(allWeakSellFlip,         title="Neutral Short Signal",                message="Neutral Short alert")
+alertcondition(longManipulationFlip,    title="Bullish WHALE Signal",                message="Bullish WHALE Signal")
+alertcondition(shortManipulationFlip,   title="Bearish WHALE Signal",                message="Bearish WHALE Signal")
+alertcondition(bullCrossFlip,           title="Bullish Trend",                       message="Bullish trend")
+alertcondition(bearCrossFlip,           title="Bearish Trend",                       message="Bearish trend")
+alertcondition(longTakeProfitFlip,      title="LONG TP",                             message="Long take profit alert")
+alertcondition(shortTakeProfitFlip,     title="SHORT TP",                            message="Short take profit alert")
+alertcondition(weakLongTakeProfitFlip,  title="WEAK LONG TP",                        message="Weak long take profit alert")
+alertcondition(weakShortTakeProfitFlip, title="WEAK SHORT TP",                       message="Weak short take profit alert")
+alertcondition(bullFlip,                title="Strong trend confirmation Bullish",    message="Strong trend confirmation bullish on {{ticker}} @ {{close}}")
+alertcondition(bearFlip,                title="Strong trend confirmation Bearish",    message="Strong trend confirmation Bearish on {{ticker}} @ {{close}}")
+alertcondition(bullishStructureFlip,    title="BULLISH Structure",                   message="BULLISH Structure on {{ticker}} @ {{close}}")
+alertcondition(bearishStructureFlip,    title="BEARISH Structure",                   message="BEARISH Structure on {{ticker}} @ {{close}}")

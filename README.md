@@ -15,6 +15,19 @@ These exports are **not Apple Developer ID signed or notarized**. The included c
 
 The app bundles its dashboard locally but still requires internet access for market data and external services. Browser data does not automatically migrate into the desktop app. Existing desktop app identity and saved-data location are unchanged.
 
+## GitHub project copy
+
+This repository contains the application source, public assets, tests, desktop packaging, deployment files, existing web and desktop builds, and the compiled Mac application packages and download assets. Private credentials, local platform state, and installed dependencies are excluded.
+
+The Mac archives and download parts use **Git LFS**. Install Git LFS before cloning, or retrieve the large files after an existing clone:
+
+```sh
+git lfs install
+git lfs pull
+```
+
+GitHub source ZIPs may contain large-file pointers rather than the application archives; cloning with Git LFS retrieves the actual packages. The included Mac packages are the existing exports, not a new desktop release of the latest source changes.
+
 ## Development and reproducible exports
 
 ```sh
